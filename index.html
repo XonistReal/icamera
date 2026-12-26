@@ -1,46 +1,106 @@
-<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8">
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
 <title>iCamera</title>
-<meta name="claude:search" content="A camera web app with two physics simulations: a circuit-bent CCD camera with a virtual patchbay for shorting sensor data wires, and a film camera that develops silver crystals and has a grain microscope. Take or import a photo, patch wires or pick a film stock, then save the result.">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="iCamera">
-<meta name="theme-color" content="#2a1145">
-<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon.png"><link rel="icon" href="icon.png">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira:wght@500;700&display=swap">
-<link rel="stylesheet" href="style.css"></head>
-<body data-mode="bend">
-<main>
-  <section id="finder" aria-label="Viewfinder">
-    <canvas id="view" width="480" height="640"></canvas>
-    <video id="video" playsinline muted autoplay></video>
-    <div id="top"><button id="flip" hidden>Flip</button><div id="lenses"></div><button id="torch" hidden aria-pressed="false">Light</button></div>
-    <p id="note" role="status"></p>
-  </section>
-  <section id="body">
-    <div id="modes" role="group" aria-label="Camera"><button data-m="bend" aria-pressed="true">Circuit bent</button><button data-m="film" aria-pressed="false">Film</button></div>
-    <div id="panel">
-      <div id="bendP">
-        <div class="row" id="bends"></div>
-        <svg id="patch" viewBox="0 0 360 176" role="group" aria-label="Patchbay"></svg>
-        <div class="row" id="ops" role="group" aria-label="Wire type"></div>
-        <p id="hint"></p>
-        <div id="bendS"></div>
-      </div>
-      <div id="filmP" hidden><div class="row" id="stocks"></div><p id="about"></p><div id="filmS"></div></div>
+<meta name="claude:search" content="iCamera is a camera that runs in the browser on a phone. It shows a live viewfinder with film, tape camcorder, early digital and circuit-bent looks, and develops every photo by itself after the shutter is pressed. Each look can be opened up and adjusted with knobs, switches and patch wires. Photos and videos stay on the device in a roll that can be saved, compared or developed again.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#cfc8bb">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="iCamera">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Semi+Condensed:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="style.css?v=1798313579">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-light" viewBox="0 0 24 24"><path d="M13.5 2.5 5.5 13.5h6l-1 8 8-11h-6z"/></symbol>
+<symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 13.5V9M9.5 2.8h5M12 3v3M18 6.5l1.4 1.4"/></symbol>
+<symbol id="i-shape" viewBox="0 0 24 24"><path d="M4 8.5V4h4.5M15.5 4H20v4.5M20 15.5V20h-4.5M8.5 20H4v-4.5"/><path d="M9 9h6v6H9z"/></symbol>
+<symbol id="i-setup" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.8"/><circle cx="8" cy="17" r="2.8"/></symbol>
+<symbol id="i-flip" viewBox="0 0 24 24"><path d="M4.2 10.5a8 8 0 0 1 14.3-3.2M19.8 13.5a8 8 0 0 1-14.3 3.2M19 3v4.6h-4.6M5 21v-4.6h4.6"/></symbol>
+<symbol id="i-looks" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="7" rx="1"/><rect x="13.5" y="4" width="6.5" height="7" rx="1"/><rect x="4" y="14" width="6.5" height="6" rx="1"/><rect x="13.5" y="14" width="6.5" height="6" rx="1"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+<symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3.6 2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 17l-5.2 2.8 1-5.9L3.5 9.8l5.9-.8z"/></symbol>
+<symbol id="i-bin" viewBox="0 0 24 24"><path d="M4.5 6.5h15M9.5 6V3.8h5V6M6.5 6.5l.9 13.7h9.2l.9-13.7M10.3 10v6.7M13.7 10v6.7"/></symbol>
+<symbol id="i-save" viewBox="0 0 24 24"><path d="M12 3.5v11M7.5 10.5 12 15l4.5-4.5M4.5 16.5v3.8h15v-3.8"/></symbol>
+<symbol id="i-compare" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="1.5"/><path d="M12 2.5v19M15 9h3M15 12h3M15 15h3"/></symbol>
+<symbol id="i-again" viewBox="0 0 24 24"><path d="M9 3h6M10 3v6L5 18.2A1.9 1.9 0 0 0 6.7 21h10.6a1.9 1.9 0 0 0 1.7-2.8L14 9V3M7.5 14.5h9"/></symbol>
+<symbol id="i-loupe" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.3 15.3 5.2 5.2M8 10.5h5M10.5 8v5"/></symbol>
+<symbol id="i-back" viewBox="0 0 24 24"><path d="M14.5 5 7.5 12l7 7"/></symbol>
+<symbol id="i-next" viewBox="0 0 24 24"><path d="m9.5 5 7 7-7 7"/></symbol>
+<symbol id="i-import" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><path d="m4 16 4.5-4.5 4 4 2.5-2.5 5 4.5"/><circle cx="15.5" cy="9" r="1.4"/></symbol>
+<symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3v8.5M7 6.3a8 8 0 1 0 10 0"/></symbol>
+<symbol id="i-dice" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8.5 8.5h.01M15.5 8.5h.01M12 12h.01M8.5 15.5h.01M15.5 15.5h.01" stroke-width="2.6"/></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></symbol>
+</defs></svg>
+
+<main id="cam" class="cam metal">
+  <header id="top">
+    <h1 class="logo"><i class="jewel" id="lamp" aria-hidden="true"></i>iCamera</h1>
+    <div class="topkeys" id="topkeys">
+      <button class="key" id="b-light" aria-pressed="false" aria-label="Light" hidden><svg><use href="#i-light"/></svg></button>
+      <button class="key" id="b-timer" aria-label="Self timer, off"><svg><use href="#i-timer"/></svg></button>
+      <button class="key" id="b-shape" aria-label="Picture shape"><svg><use href="#i-shape"/></svg></button>
+      <button class="key" id="b-setup" aria-label="Settings"><svg><use href="#i-setup"/></svg></button>
+      <button class="key" id="b-flip" aria-label="Switch between front and back camera"><svg><use href="#i-flip"/></svg></button>
     </div>
-    <div id="shoot">
-      <label class="side" id="import">Photo<input id="file" type="file" accept="image/*"></label>
-      <button id="shutter" aria-label="Take photo"><span></span></button>
-      <button class="side" id="cam">Camera</button>
+  </header>
+
+  <section id="vf" class="vf" aria-label="Viewfinder"><div class="vf-in"><div class="glass" id="glass">
+    <div id="screen" class="screen">
+      <canvas id="view" aria-label="Live picture with the current look"></canvas>
+      <canvas id="freeze" hidden></canvas>
+      <img id="shot" alt="Your developed photo" hidden>
+      <i id="blink"></i>
+    </div>
+    <div class="osd" id="osd" aria-hidden="true"><span id="osd-rec" hidden><i></i><b id="osd-time">0:00</b></span><span id="osd-timer" hidden></span><span id="osd-shape" hidden></span></div>
+    <canvas id="count" hidden aria-hidden="true"></canvas>
+    <div id="msg" class="msg" hidden></div>
+    <div id="off" class="off">
+      <button id="power" class="power" aria-label="Switch the camera on"><span><svg><use href="#i-power"/></svg></span></button>
+      <p id="off-t">Tap to switch on</p>
+    </div>
+    <button id="keep" class="pill" hidden>Keep this version</button>
+    <div class="lens" id="lens"></div>
+    <label class="zoom" id="zoom" hidden><input type="range" id="zoom-r" aria-label="Zoom"></label>
+  </div></div></section>
+
+  <section id="deck">
+    <div class="lcdrow">
+      <button class="hatch" id="b-book" aria-label="See all looks"><svg><use href="#i-looks"/></svg><span>Looks</span></button>
+      <button class="lcd" id="lcd" aria-label="Current look"><span class="lcd-t"><span id="lcd-l"></span><span id="lcd-r"></span></span><canvas id="lcd-c" aria-hidden="true"></canvas></button>
+      <button class="hatch door" id="b-door" aria-label="Open the service door to adjust this look"><i class="screw s1"></i><span>Adjust</span></button>
+    </div>
+    <div class="wheel" id="wheel" role="slider" tabindex="0" aria-label="Look wheel"><canvas aria-hidden="true"></canvas></div>
+    <div class="grip leather"><i class="screw a"></i><i class="screw b"></i><i class="screw c"></i><i class="screw d"></i>
+      <div class="dial" id="dial" role="radiogroup" aria-label="Kind of camera"><div class="knob big" id="dialk" aria-hidden="true"><i></i></div></div>
+      <button class="slide" id="s-mode" role="switch" aria-checked="false" aria-label="Video"><b>Photo</b><i></i><b>Video</b></button>
+      <button class="shutter" id="shutter" aria-label="Take a photo"><i></i></button>
+      <button class="slide" id="s-live" role="switch" aria-checked="false" aria-label="Apply the look after the photo"><b>Live</b><i></i><b>After</b></button>
+      <button class="tray" id="tray" aria-label="Open the roll"><span class="leds" id="leds" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span><span class="slot"><span id="tray-p"></span></span><b>Roll</b></button>
     </div>
   </section>
+
+  <section id="bay" hidden aria-label="Service panel"></section>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 </main>
-<div id="result" role="dialog" aria-modal="true" aria-label="Your photo" hidden>
-  <div id="stage"><img id="photo" alt="Developed photo"><canvas id="micro" width="800" height="800" hidden></canvas></div>
-  <p id="info" role="status"></p>
-  <div class="row" id="acts"><button id="save">Save</button><button id="scope">Grain microscope</button><button id="again">Back to camera</button></div>
-</div>
-<div id="busy" hidden><p id="busyT">Reading sensor</p><div><i id="bar"></i></div></div>
-<script src="app.js"></script>
-</body></html>
+
+<section id="book" class="sheet" role="dialog" aria-modal="true" aria-label="All looks" hidden></section>
+<section id="roll" class="sheet" role="dialog" aria-modal="true" aria-label="Roll" hidden></section>
+<section id="setup" class="sheet small" role="dialog" aria-modal="true" aria-label="Settings" hidden></section>
+<noscript>iCamera needs JavaScript to run.</noscript>
+<script src="js/gl.js?v=1798313579"></script>
+<script src="js/film.js?v=1798313579"></script>
+<script src="js/tape.js?v=1798313579"></script>
+<script src="js/digi.js?v=1798313579"></script>
+<script src="js/bend.js?v=1798313579"></script>
+<script src="js/capture.js?v=1798313579"></script>
+<script src="js/pipeline.js?v=1798313579"></script>
+<script src="js/ui.js?v=1798313579"></script>
+</body>
+</html>

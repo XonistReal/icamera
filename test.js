@@ -1,17 +1,36 @@
-const assert = require('assert'), { bend, film, buildBus } = require('./engine.js');
-const W = 200, H = 200, flat = (r, g, b) => { const a = new Uint8ClampedArray(W * H * 4); for (let i = 0; i < a.length; i += 4) { a[i] = r; a[i + 1] = g; a[i + 2] = b; a[i + 3] = 255; } return a; };
+// Checks of the circuit-bend simulation: node test.js
+'use strict';
+const assert = require('assert'), { bend, buildBus, newState, DEF } = require('./js/bend-worker.js'); require('./js/bend.js');
+const W = 96, H = 128, E = IC.engines.bend, looks = IC.looks.filter(l => l.family === 'bend');
+const make = f => { const a = new Uint8ClampedArray(W * H * 4); for (let i = 0; i < W * H; i++) { a.set(f(i % W, i / W | 0), i * 4); a[i * 4 + 3] = 255; } return a; };
+const flat = (r, g, b) => make(() => [r, g, b]), scene = () => make((x, y) => [x * 2.6, y * 2, (x ^ y) * 2]);
 const mean = o => [0, 1, 2].map(c => { let s = 0; for (let i = c; i < o.length; i += 4) s += o[i]; return s / (W * H); });
-const near = (a, b, t, m) => a.forEach((x, i) => assert(Math.abs(x - b[i]) <= t, `${m}: ${a} vs ${b}`));
-near(mean(bend(flat(140, 118, 90), W, H, { wires: [] })), [140, 118, 90], 3, 'an unbent camera is neutral');
-const lut = w => buildBus(w).lut;
-assert.equal(lut([])[1234], 1234);
-assert.equal(lut([{ op: 'short', a: 0, b: 1 }])[0b01], 0, 'low wins a short');
-assert.equal(lut([{ op: 'short', a: 0, b: 1 }])[0b11], 0b11);
-assert.equal(lut([{ op: 'jumper', a: 0, b: 11 }])[1], 0b100000000001);
-assert.equal(lut([{ op: 'invert', a: 0, b: 11 }])[0], 0b100000000000);
-for (const stock of ['day400', 'fine50', 'bw3200']) {
-  near(mean(film(flat(0, 0, 0), W, H, { stock })), [0, 0, 0], 2, stock + ' black');
-  near(mean(film(flat(118, 118, 118), W, H, { stock })), [118, 118, 118], 8, stock + ' grey');
-  near(mean(film(flat(255, 255, 255), W, H, { stock })), [255, 255, 255], 2, stock + ' white');
-}
-console.log('ok');
+const near = (a, b, t, m) => a.forEach((x, i) => assert(Math.abs(x - b[i]) <= t, `${m}: ${a} vs ${b}`)), same = (a, b) => Buffer.compare(Buffer.from(a.buffer), Buffer.from(b.buffer)) === 0;
+
+for (const c of [[140, 118, 90], [0, 0, 0], [128, 128, 128], [255, 255, 255], [200, 60, 40]]) near(mean(bend(flat(...c), W, H, {})), c, 5, 'an unbent camera is neutral');
+
+const lut = (...w) => buildBus(w).lut, w = (op, a, b) => ({ op, a, b });
+assert.equal(lut()[1234], 1234); assert.equal(lut(w('short', 0, 1))[0b01], 0, 'low wins a short'); assert.equal(lut(w('short', 0, 1))[0b11], 0b11);
+assert.equal(lut(w('short', 0, 1), w('short', 1, 2))[0b011], 0, 'three wires on one joint'); assert.equal(lut(w('jumper', 0, 11))[1], 0b100000000001); assert.equal(lut(w('invert', 0, 11))[0], 0b100000000000);
+assert.equal(lut(w('jumper', 0, 99))[7], 7, 'a wire to nowhere does nothing');
+
+const P = { wires: [w('short', 8, 11), w('divide', 8, 9), w('cut', 10, 10)], sync: .5, row: .5, loose: .3, burst: .4, clamp: .3 };
+assert(same(bend(scene(), W, H, P, { seed: 5 }), bend(scene(), W, H, P, { seed: 5 })), 'same seed, same picture');
+assert(!same(bend(scene(), W, H, P, { seed: 5 }), bend(scene(), W, H, P, { seed: 6 })), 'new seed, new picture');
+
+// Memory: mirrored halves match, a leftover frame survives in live view and only there.
+{ const o = bend(make(x => [x * 2, x * 2, x * 2]), W, H, { memop: 'mirror', memx: 1 }); for (let y = 4; y < 120; y += 9) for (let x = 4; x < W / 2; x += 5) assert(Math.abs(o[(y * W + x) * 4 + 1] - o[(y * W + W - 1 - x) * 4 + 1]) < 26, 'mirror'); }
+{ const s = newState(), p = { stale: .5 }; bend(flat(255, 255, 255), W, H, p, { state: s, live: true, seed: 1, frame: 1 }); const m = mean(bend(flat(0, 0, 0), W, H, p, { state: s, live: true, seed: 2, frame: 2 }))[1]; assert(m > 30 && m < 230, 'older frame shows through: ' + m);
+  const kept = s.raw.slice(); bend(scene(), W, H, p, { full: true, seed: 3, prev: s, last: s.last }); assert(same(kept, s.raw), 'a photo leaves the live memory alone'); near(mean(bend(flat(0, 0, 0), W, H, p, { full: true, seed: 3 })), [0, 0, 0], 3, 'no leftovers without a live view'); }
+
+const keys = new Set(E.controls.map(c => c.key));
+for (const c of E.controls) { assert(c.label && c.help, c.key); assert.equal(DEF[c.key], c.def, 'default of ' + c.key); if (c.options) assert(c.options.some(o => o[0] === c.def), c.key); }
+for (const k in DEF) assert(keys.has(k), 'no control for ' + k);
+const ops = new Set(E.wireOps.map(o => o.key)), valid = (p, n) => { for (const x of p.wires) assert(ops.has(x.op) && x.a >= 0 && x.a < 12 && x.b >= 0 && x.b < 12, n); for (const k in p) if (k !== 'wires') { const c = E.controls.find(q => q.key === k); assert(c, `${n}: ${k}`); assert(c.options ? c.options.some(o => o[0] === p[k]) : p[k] >= c.min && p[k] <= c.max, `${n}: ${k}=${p[k]}`); } };
+assert(looks.length >= 22); assert.equal(new Set(looks.map(l => l.id)).size, looks.length, 'unique ids');
+// A bad number anywhere in the chain leaves a NaN in the line buffers.
+const run = (p, n) => { const s = newState(), o = bend(scene(), W, H, p, { seed: 3, state: s }); assert(![...s.sig, ...s.carry].some(Number.isNaN), n + ' NaN'); let lo = 255, hi = 0; for (let i = 0; i < o.length; i++) if (i % 4 < 3) { lo = Math.min(lo, o[i]); hi = Math.max(hi, o[i]); } else assert.equal(o[i], 255); return hi - lo; };
+for (const l of looks) { valid(l.params, l.id); assert(l.blurb && l.name); assert(run(l.params, l.id) > 60, l.id + ' is blank'); }
+for (const c of E.controls) for (const v of c.options ? c.options.map(o => o[0]) : [c.min, c.max]) run({ [c.key]: v, memx: 2, memy: 3 }, c.key + '=' + v);
+let r = 1; for (let i = 0; i < 200; i++) { const p = E.random(() => (r = (r * 16807) % 2147483647) / 2147483647); valid(p, 'random'); if (i < 40) run(p, 'random ' + JSON.stringify(p)); }
+console.log(`ok, ${looks.length} bend looks`);

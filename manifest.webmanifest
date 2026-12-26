@@ -1,1 +1,13 @@
-{"name":"iCamera","short_name":"iCamera","start_url":"./","scope":"./","display":"standalone","background_color":"#2a1145","theme_color":"#2a1145","icons":[{"src":"icon.png","sizes":"512x512","type":"image/png"}]}
+{
+  "name": "iCamera",
+  "short_name": "iCamera",
+  "description": "A camera with real film, tape, early digital and circuit-bent looks, live.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#1b1a19",
+  "theme_color": "#1b1a19",
+  "categories": ["photo"],
+  "icons": [{ "src": "icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }]
+}

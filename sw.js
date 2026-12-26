@@ -1,6 +1,29 @@
-// Network first, saved copy when offline.
-const C = 'icamera-1', FILES = ['./', 'index.html', 'style.css', 'app.js', 'engine.js', 'manifest.webmanifest', 'icon.png'];
-self.addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
-self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('icamera-') && x !== C).map(x => caches.delete(x)))).then(() => self.clients.claim())));
-self.addEventListener('fetch', e => { if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
-  e.respondWith(fetch(e.request).then(r => { if (r.ok) { const k = r.clone(); caches.open(C).then(c => c.put(e.request, k)); } return r; }).catch(() => caches.match(e.request))); });
+// Network first, saved copy when offline or when the network stalls.
+'use strict';
+const CACHE = 'icamera-2';
+const FILES = ['./', 'index.html', 'style.css', 'js/gl.js', 'js/film.js', 'js/tape.js', 'js/digi.js', 'js/bend.js', 'js/bend-worker.js', 'js/capture.js', 'js/pipeline.js', 'js/ui.js', 'manifest.webmanifest', 'icon.png'];
+// Each file on its own, so one missing file does not lose the rest.
+self.addEventListener('install', e => e.waitUntil((async () => {
+  const c = await caches.open(CACHE);
+  await Promise.allSettled(FILES.map(async f => { const r = await fetch(new Request(f, { cache: 'reload' })); if (r.ok) await c.put(f, r); }));
+  await self.skipWaiting();
+})()));
+self.addEventListener('activate', e => e.waitUntil((async () => {
+  for (const k of await caches.keys()) if (k.startsWith('icamera-') && k !== CACHE) await caches.delete(k);
+  await self.clients.claim();
+})()));
+self.addEventListener('fetch', e => {
+  const q = e.request; if (q.method !== 'GET' || q.headers.has('range') || !q.url.startsWith(self.registration.scope)) return;
+  let stored = null;
+  const net = fetch(q).then(r => {
+    if (r.ok && r.type === 'basic') { const copy = r.clone(); stored = caches.open(CACHE).then(c => c.put(q.url.split(/[?#]/)[0], copy)); }
+    return r;
+  });
+  e.waitUntil(net.then(() => stored).catch(() => {}));
+  const saved = async () => { const c = await caches.open(CACHE); return await c.match(q, { ignoreSearch: true }) || (q.mode === 'navigate' ? await c.match('./') || await c.match('index.html') : undefined); };
+  e.respondWith((async () => {
+    let t; const slow = new Promise(r => { t = setTimeout(r, 4000, null); });
+    try { const r = await Promise.race([net, slow]); if (r) return r; } catch { return await saved() || Response.error(); } finally { clearTimeout(t); }
+    return await saved() || net;
+  })());
+});
