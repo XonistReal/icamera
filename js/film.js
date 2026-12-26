@@ -187,8 +187,8 @@ void main(){
       g.draw(DEVELOP, dens, { src, halo, glow, dev: T.dev, tile, M, hal: st.halo.map(x => x * p.halo * ev), leakc: st.leak.map(x => x * p.leak * p.leak * 34 * (st.bw ? .45 / x * .6 : 1)), wt: st.cls.map(c => c[1]), num,
         px: [1 / w, 1 / h], shift: weave, steps: [um / c0, um / c1], fr: [w, h], lk: [Math.floor(hs(1) * 4), .15 + .7 * hs(2), .05 + .1 * hs(3), .2 + .4 * hs(4)], lk2: [.12 + .5 * hs(5), hs(6) * 6, .012 + .03 * hs(7), hs(8) > .5 ? 1 : 0],
         soft: p.soft, haze: p.haze, fringe: p.fringe, vig: p.vignette, uneven: p.uneven, spread: st.spread / long, taps: job.full ? 48 : 14, seed, bw: st.bw ? 1 : 0, off: [1, 2, 3, 4].map(i => hash(seed % 99991, i)) });
-      // Scanner lens blur, about 8 um or two thirds of a full-size pixel.
-      const sg = Math.min(.72, 8.5 / um + .12), k1 = Math.exp(-.5 / (sg * sg)), k2 = k1 * k1, kn = 1 + 4 * k1 + 4 * k2, out = g.scratch(pre + 'out', w, h);
+      // Scanner lens blur, about 8 um or two thirds of a full-size pixel. Preview pixels are bigger, so they get less; otherwise small frames lose their grain live.
+      const sg = Math.min(job.full ? .72 : .42, 8.5 / um + .12), k1 = Math.exp(-.5 / (sg * sg)), k2 = k1 * k1, kn = 1 + 4 * k1 + 4 * k2, out = g.scratch(pre + 'out', w, h);
       g.draw(SCAN, out, { t: dens, print: T.print, px: [1 / w, 1 / h], fr: [w, h], g0: T.g0, inter: st.inter, warm: p.warm, dust: p.dust, um, rev: st.rev ? 1 : 0, sb: [k1 / kn, k2 / kn], dseed: (job.full || motion ? seed : 1234) % 1000003 });
       if (job.full) { g.freeScratch('full:film:dens'); T.dev.free(); T.print.free(); tabs.full = null; }
       return out;
@@ -226,13 +226,13 @@ void main(){
   IC.film = { scope };
   const add = (id, name, blurb, params, aspect) => IC.looks.push(Object.assign({ id, family: 'film', name, blurb, params }, aspect ? { aspect } : {}));
   add('film-everyday', 'Everyday 400', 'Ordinary daylight colour film from any corner shop.', { stock: 'day400' });
-  add('film-portrait', 'Soft Portrait', 'Gentle contrast and calm skin on a big negative.', { stock: 'soft160', format: 'm67', ev: .3, soft: .06 });
-  add('film-holiday', 'Golden Holiday', 'Warm, rich snapshot film left on a sunny dashboard.', { stock: 'gold200', ev: .2, soft: .14, vignette: .22, warm: .08 });
+  add('film-portrait', 'Soft Portrait', 'Gentle contrast and calm skin on a big negative.', { stock: 'soft160', format: 'm67', ev: 0.45, soft: .06, paper: 0.9 });
+  add('film-holiday', 'Golden Holiday', 'Warm, rich snapshot film left on a sunny dashboard.', { stock: 'gold200', ev: .2, soft: 0.18, vignette: .22, warm: 0.18 });
   add('film-coolgreen', 'Cool Green 400', 'Green-leaning shadows and crisp, cool light.', { stock: 'cool400', kelvin: 5100 });
-  add('film-cinema50', 'Daylight Cinema', 'Slow, fine-grained motion picture negative.', { stock: 'cine50', ev: .1, soft: .1, vignette: .2 });
-  add('film-night', 'Night Cinema 800', 'Tungsten movie film with no backing, so lights bloom red.', { stock: 'tung800', kelvin: 4300, halo: 1, haze: .12, vignette: .2 });
+  add('film-cinema50', 'Daylight Cinema', 'Slow, fine-grained motion picture negative.', { stock: 'cine50', ev: 0.25, soft: 0.16, vignette: .2, paper: 0.8, kelvin: 4500, haze: 0.12 });
+  add('film-night', 'Night Cinema 800', 'Tungsten movie film with no backing, so lights bloom red.', { stock: 'tung800', kelvin: 4300, halo: 0.85, haze: .12, vignette: .2 });
   add('film-tungday', 'Tungsten in Daylight', 'Indoor film shot outside, so everything goes blue.', { stock: 'tung500', kelvin: 2900, ev: .1, halo: 1.5 });
-  add('film-pushed', 'Pushed Three Stops', 'Underexposed in the dark, then cooked in the developer.', { stock: 'tung500', kelvin: 4600, ev: -.7, push: 2.6, grain: 1.35, paper: 1.05 });
+  add('film-pushed', 'Pushed Three Stops', 'Underexposed in the dark, then cooked in the developer.', { stock: 'tung500', kelvin: 4600, ev: -.7, push: 2.6, grain: 1.8, paper: 1.05 });
   add('film-slide', 'Vivid Slide', 'Saturated slide film with deep blacks and little forgiveness.', { stock: 'slide50', ev: -.1, soft: .04 });
   add('film-archive', 'Archive Slide', 'Rich reds and dense shadows from an old projector tray.', { stock: 'slide64', ev: -.15, vignette: .3, warm: .1, dust: .15 });
   add('film-cross', 'Cross Processed', 'Slide film in the wrong chemistry: cyan shadows, yellow light.', { stock: 'xpro', ev: .2, vignette: .4, grain: 1.2, soft: .14 });
@@ -240,8 +240,8 @@ void main(){
   add('film-super8', 'Super 8 Reel', 'A tiny home movie frame, warm and swimming with grain.', { stock: 'gold200', format: 's8', soft: .34, vignette: .42, halo: 1.4, dust: .4, warm: .14, haze: .15 }, '4:3');
   add('film-super8bw', 'Silent Reel', 'Black and white home movie, scratched by many screenings.', { stock: 'bw400', format: 's8', soft: .34, vignette: .5, dust: .75, paper: 1.08, tone: .2, haze: .16 }, '4:3');
   add('film-doc16', 'Documentary 16', 'Sixteen millimetre news film with honest, busy grain.', { stock: 'tung500', format: 'm16', kelvin: 4900, soft: .2, vignette: .25, halo: 1.6, dust: .12, haze: .06 }, '4:3');
-  add('film-half', 'Half Frame Diary', 'Twice the pictures per roll, half the negative.', { stock: 'day400', format: 'half', grain: 1.25, soft: .24, vignette: .32, warm: .06 });
-  add('film-medium', 'Medium Format', 'A large, smooth negative that holds every tone.', { stock: 'cine50', format: 'm67', soft: .02, vignette: .1, paper: 1.06 });
+  add('film-half', 'Half Frame Diary', 'Twice the pictures per roll, half the negative.', { stock: 'day400', format: 'half', grain: 1.25, soft: 0.32, vignette: 0.42, warm: 0.12, ev: 0.35, paper: 0.88 });
+  add('film-medium', 'Medium Format', 'A large, smooth negative that holds every tone.', { stock: 'cine50', format: 'm67', soft: 0, vignette: 0.04, paper: 1.06 });
   add('film-party', 'Disposable Party', 'Plastic lens, cheap fast film and hard contrast.', { stock: 'cool400', ev: .35, soft: .42, vignette: .55, grain: 1.4, paper: 1.12, fringe: .35, kelvin: 5800, halo: 1.6 });
   add('film-toy', 'Toy Camera', 'A leaky plastic box with a one-piece lens.', { stock: 'gold200', format: 'm67', soft: .85, vignette: .9, fringe: .7, leak: .5, leakpos: .37, haze: .22, paper: 1.12, ev: .3, grain: 1.6 });
   add('film-leak', 'Broken Back', 'The camera door never closed properly.', { stock: 'day400', leak: .78, leakpos: .12, soft: .16, vignette: .25 });
@@ -252,8 +252,8 @@ void main(){
   add('film-fakeir', 'False-Colour Infrared', 'Leaves turn crimson. Infrared is guessed from colour, as phones block it.', { stock: 'irc', soft: .08, halo: 1.2 });
   add('film-irbw', 'White Leaves', 'Glowing foliage and black skies. Infrared is guessed from colour.', { stock: 'irbw', ev: -.4, haze: .2, grain: 1.2 });
   add('film-silver', 'Fine Silver', 'Slow black and white with long, clean tones.', { stock: 'bw100', format: 'm67', soft: .04, tone: -.2 });
-  add('film-street', 'Street 400', 'Classic grainy black and white, pushed one stop.', { stock: 'bw400', push: 1, ev: -.4, grain: 1.25, paper: 1.06, vignette: .22 });
-  add('film-club', 'Jazz Club 3200', 'Huge crystals for almost no light.', { stock: 'bw3200', push: 1, ev: -.1, grain: 1.3, vignette: .3, halo: 2, haze: .08 });
+  add('film-street', 'Street 400', 'Classic grainy black and white, pushed one stop.', { stock: 'bw400', push: 1, ev: -.4, grain: 1.4, paper: 1.06, vignette: .22 });
+  add('film-club', 'Jazz Club 3200', 'Huge crystals for almost no light.', { stock: 'bw3200', push: 1, ev: -.1, grain: 1, vignette: .3, halo: 2, haze: .08 });
   add('film-ortho', 'Blind to Red', 'Early film that cannot see red: dark lips, pale skies.', { stock: 'ortho', format: 'm67', soft: .4, haze: .26, vignette: .5, tone: .45, grain: 1.8, warm: .12 });
   add('film-sepia', 'Attic Portrait', 'Toned silver print with a yellowed base and dust.', { stock: 'ortho', format: 'm67', soft: .6, haze: .35, vignette: .65, tone: 1, warm: .3, paper: .94, uneven: .3, dust: .45, grain: 1.5 });
 })();

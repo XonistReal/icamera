@@ -19,7 +19,7 @@ IC.Camera = (() => {
   video.muted = video.defaultMuted = video.playsInline = video.autoplay = true;
   video.setAttribute('playsinline', ''); video.setAttribute('muted', '');
   let stream = null, track = null, gen = 0, latest = Promise.resolve(), last = { facing: 'environment' }, facing = 'environment';
-  let lenses = [], torch = null, zoom = null, caps = {}, rung = 0, running = false, revived = 0, zoomBusy = null;
+  let hopping = 0, lenses = [], torch = null, zoom = null, caps = {}, rung = 0, running = false, revived = 0, zoomBusy = null;
   const photoOff = new Set(), tuned = new Map(), misses = new Map(); // per device: still capture unusable; best size rung
 
   const C = {
@@ -137,7 +137,7 @@ IC.Camera = (() => {
   // Big frames can be too slow to keep up with. Try one size down, keep it only if it clearly helps.
   async function tune(my) {
     const key = last.deviceId || last.facing; if (!video.requestVideoFrameCallback || tuned.has(key)) return;
-    const rate = async () => { let n = 0, on = true; const f = () => { n++; if (on) video.requestVideoFrameCallback(f); }; video.requestVideoFrameCallback(f); const t = performance.now(); await icWait(2000); on = false; return document.hidden || my !== gen ? null : n * 1000 / (performance.now() - t); };
+    const rate = async () => { let n = 0, on = true; const f = () => { n++; if (on) video.requestVideoFrameCallback(f); }; video.requestVideoFrameCallback(f); const t = performance.now(); await icWait(2000); on = false; return document.hidden || hopping || my !== gen ? null : n * 1000 / (performance.now() - t); };
     await icWait(1500); let r = await rate(); if (r === null) return;
     while (r < 25 && rung < 3) {
       const was = rung; if (!await resize(rung + 1) || my !== gen) break; await icWait(500);
@@ -196,9 +196,9 @@ IC.Camera = (() => {
   }
   // Largest photo from a video-only browser: switch the stream up for one frame, then back. Takes a moment longer.
   async function hop(frame) {
-    if (rung === 0 || frame.width * frame.height >= PHOTO_WORTH) return frame; const was = rung, t = track, px = video.videoWidth * video.videoHeight; let big = null;
-    if (await resize(0)) { const end = performance.now() + 1200; while (performance.now() < end && t === track && video.videoWidth * video.videoHeight < px * 1.2) await icWait(40);
-      if (t === track && video.videoWidth * video.videoHeight >= px * 1.2) { await icWait(120); big = paint(video, video.videoWidth, video.videoHeight, 12e6); } if (t === track) await resize(was); }
+    if (rung === 0 || frame.width * frame.height >= PHOTO_WORTH) return frame; const was = rung, t = track, px = video.videoWidth * video.videoHeight; let big = null; hopping++;
+    try { if (await resize(0)) { const end = performance.now() + 1200; while (performance.now() < end && t === track && video.videoWidth * video.videoHeight < px * 1.2) await icWait(40);
+      if (t === track && video.videoWidth * video.videoHeight >= px * 1.2) { await icWait(120); big = paint(video, video.videoWidth, video.videoHeight, 12e6); } if (t === track && !await resize(was) && t === track) start(last).catch(() => {}); } } finally { hopping--; } // never leave the viewfinder on the full-size stream
     if (big && sameView(frame, big)) { icDropCanvas(frame); return big; } icDropCanvas(big); return frame;
   }
   return C;

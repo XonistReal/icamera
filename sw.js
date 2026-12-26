@@ -14,8 +14,8 @@ self.addEventListener('activate', e => e.waitUntil((async () => {
 })()));
 self.addEventListener('fetch', e => {
   const q = e.request; if (q.method !== 'GET' || q.headers.has('range') || !q.url.startsWith(self.registration.scope)) return;
-  let stored = null;
-  const net = fetch(q).then(r => {
+  let stored = null; // asks the server whether a file changed, so a new release never mixes with old pieces
+  const net = fetch(q, { cache: 'no-cache' }).then(r => {
     if (r.ok && r.type === 'basic') { const copy = r.clone(); stored = caches.open(CACHE).then(c => c.put(q.url.split(/[?#]/)[0], copy)); }
     return r;
   });

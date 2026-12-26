@@ -53,18 +53,19 @@ var IC = globalThis.IC || (globalThis.IC = { engines: {}, looks: [] });
   const DEF = {}; for (const c of controls) DEF[c.key] = c.def;
 
   // Lens geometry and area sampling onto the raster, in linear light. Alpha: light beyond white.
-  // An 8-bit picture has lost its real highlights, so near-white areas are assumed to be a few times brighter.
+  // An 8-bit picture has lost its real highlights, so near-white areas are assumed to be a few times brighter. Mostly judged by brightness, not by one strong colour, so sunlit skin does not light up.
   const LENS = `uniform sampler2D src;uniform vec2 asp,foot,mis;uniform float barrel,ca;uniform int n;
 float lin(float c){return c<.04045?c/12.92:pow((c+.055)/1.055,2.4);}
 vec2 warp(float s){vec2 d=(uv-.5)*asp;float r=dot(d,d);d*=(1.+barrel*r)/(1.+barrel)*(1.+s*(r-1.)*.5-abs(s)*.5);return d/asp+.5;}
 void main(){vec2 a=warp(ca)+mis,b=warp(0.),c=warp(-ca)-mis.yx;vec3 s=vec3(0.);float k=1./float(n);
 for(int y=0;y<n;y++)for(int x=0;x<n;x++){vec2 q=((vec2(x,y)+.5)*k-.5)*foot;s+=vec3(lin(texture(src,a+q).r),lin(texture(src,b+q).g),lin(texture(src,c+q).b));}
-s*=k*k;float m=max(s.r,max(s.g,s.b)),e=smoothstep(.62,1.,m);s*=1.+2.6*e*e;o=vec4(s,e*e);}`;
-  const DOWN = 'uniform sampler2D t;uniform vec2 px;void main(){o=.25*(texture(t,uv+px)+texture(t,uv-px)+texture(t,uv+vec2(px.x,-px.y))+texture(t,uv+vec2(-px.x,px.y)));}';
+s*=k*k;float m=mix(max(s.r,max(s.g,s.b)),dot(s,vec3(.21,.72,.07)),.6),e=smoothstep(.74,1.,m);s*=1.+.6*e*e;o=vec4(s,e*e);}`;
+  // The full guess feeds only the glow, bloom and smear; in the picture itself it would punch white dots into skin and teeth.
+  const DOWN = 'uniform sampler2D t;uniform vec2 px;vec4 g(vec2 p){vec4 c=texture(t,p);c.rgb*=(1.+2.6*c.a)/(1.+.6*c.a);return c;}void main(){o=.25*(g(uv+px)+g(uv-px)+g(uv+vec2(px.x,-px.y))+g(uv+vec2(-px.x,px.y)));}';
   const BLUR = 'uniform sampler2D t;uniform vec2 d;uniform float sig;void main(){vec4 s=vec4(0.);float w=0.;for(int i=-10;i<=10;i++){float f=float(i),k=exp(-f*f/(2.*sig*sig));s+=k*texture(t,uv+f*d);w+=k;}o=s/w;}';
   // Charge leaking into the column registers while the picture is read out: one value per column.
   // Lamps are guessed as clipped spots in dim surroundings; a flat white sky should not smear.
-  const COLUMN = `uniform sampler2D t,wide;void main(){vec3 s=vec3(0.);for(int i=0;i<320;i++){vec2 p=vec2(uv.x,(float(i)+.5)/320.);vec4 c=texture(t,p),w=texture(wide,p);float k=max(0.,1.-1.8*dot(w.rgb,vec3(.3,.6,.1)));s+=c.rgb*c.a*c.a*k*k*k;}o=vec4(s/320.,1.);}`;
+  const COLUMN = `uniform sampler2D t,wide;void main(){vec3 s=vec3(0.);for(int i=0;i<320;i++){vec2 p=vec2(uv.x,(float(i)+.5)/320.);vec4 c=texture(t,p),w=texture(wide,p);float k=max(0.,1.-1.8*dot(w.rgb,vec3(.3,.6,.1)));s+=2.25*c.rgb*c.a*c.a*k*k*k;}o=vec4(s/320.,1.);}`;
   const METER = 'uniform sampler2D t,prev;uniform float k;void main(){vec3 s=vec3(0.);float w=0.;for(int y=0;y<12;y++)for(int x=0;x<12;x++){vec2 p=(vec2(x,y)+.5)/12.;float q=1.2-length(p-.5);s+=q*min(texture(t,p).rgb,1.);w+=q;}o=vec4(mix(texture(prev,vec2(.5)).rgb,s/w,k),1.);}';
 
   const PICKUP = IC.GLSL + `uniform sampler2D t,mid,wide,col,meter,prev;uniform vec2 asp,px;uniform vec3 wbg;
@@ -78,8 +79,8 @@ c=mix(c,m.rgb*.6+v.rgb*.4,haze*.62);
 c*=1./pow(1.+vig*r2*.75,2.);if(barrel>.45)c*=1.-smoothstep(.86,1.02,r)*smoothstep(.45,.8,barrel);
 c+=bloom*m.a*(m.rgb/(dot(m.rgb,vec3(.33))+.05))*.9;
 c*=1.-halo*.75*clamp(v.a*5.-m.a*2.5,0.,.9)*(1.-smoothstep(.35,.8,dot(c,vec3(.33))));
-if(motion>0.)for(int i=1;i<=40;i++){float f=float(i);vec4 q=texture(mid,uv+vec2(f,f*.17)*motion*.22*px)*.5+texture(t,uv+vec2(f,f*.17)*motion*.22*px)*.5;c=max(c,q.rgb*q.a*lag*exp(-f*.08)*.8);}
-c+=smear*texture(col,vec2(uv.x,.5)).rgb*4.5;
+if(motion>0.)for(int i=1;i<=40;i++){float f=float(i);vec4 q=texture(mid,uv+vec2(f,f*.17)*motion*.22*px)*.5+texture(t,uv+vec2(f,f*.17)*motion*.22*px)*.5;c=max(c,q.rgb*q.a*lag*exp(-f*.08)*(1.-f/41.)*.9);}
+vec3 sm=texture(col,vec2(uv.x,.5)).rgb;c+=smear*1.6*sm/(1.+9.*dot(sm,vec3(.33)));
 if(sensor==3){float ir=max(dot(c,vec3(.62,.5,-.12)),0.);c=vec3(ir);}else if(sensor==2)c=vec3(dot(c,vec3(.34,.56,.10)));
 c*=mix(1.,2.3*exp(-r2*4.2)+.05,spot);
 // Auto iris and gain: only partly corrects, like an average-reading meter.
@@ -211,18 +212,19 @@ vec3 r=vec3(l+1.14*s.z,l-.395*s.y-.581*s.z,l+2.032*s.y);r+=(rand3(ivec2(gl_FragC
   IC.engines.tape = { controls, create };
 
   const look = (id, name, blurb, params, aspect) => IC.looks.push({ id: 'tape-' + id, family: 'tape', name, blurb, params, ...(aspect ? { aspect } : {}) });
-  look('home-video', 'Home Video', 'Soft, warm small-tape camcorder on a sunny weekend.', {});
-  look('golden-haze', 'Golden Haze', 'Late sun through a cheap zoom, everything glowing.', { haze: .85, soft: .45, corner: .65, wb: .42, awb: .05, bloom: .45, sat: 1, contrast: .3, black: .045, detail: .35, luma: 250, shadow: .25, smear: .15, headsw: 0 });
+  look('home-video', 'Home Video', 'Soft, warm small-tape camcorder on a sunny weekend.', { haze: .6, soft: .42, corner: .75, bloom: .4, wb: .22, tint: .1, sat: .92, luma: 250, contrast: .3, black: .03 });
+  look('soft-480', 'Soft 480', 'Tiny zoom lens and 480 lines: milky glow, melted corners, gentle colour.', { haze: .82, soft: .62, corner: 1, vig: .38, ca: .45, bloom: .55, smear: .15, exposure: .12, wb: .06, tint: .14, awb: .2, sat: .86, contrast: .42, black: .045, detail: .6, luma: 240, bleed: .55, shadow: .3, tapenoise: .2, dropouts: 0, jitter: .12, headsw: 0 });
+  look('golden-haze', 'Golden Haze', 'Late sun through a cheap zoom, everything glowing.', { haze: .85, soft: .5, corner: .8, wb: .5, awb: 0, bloom: .6, exposure: .22, sat: 1.12, contrast: .45, black: .05, detail: .35, luma: 250, shadow: .25, smear: .15, headsw: 0 });
   look('living-room', 'Living Room', 'Lamp-lit evening with the camera set for daylight.', { wb: .72, awb: 0, tint: .05, haze: .55, soft: .35, corner: .55, gain: 15, noise: .75, sat: .95, bleed: .65, luma: 240, shadow: .1, contrast: .2, vig: .4, headsw: 0 });
   look('birthday-92', 'Birthday Party', 'Bright indoor tape with thick outlines and bleeding colour.', { wb: .3, haze: .4, detail: .85, sat: 1.2, bleed: .8, slip: .6, luma: 240, gain: 12, noise: .55, knee: .2, tapenoise: .4, tape: 2, headsw: .15 });
   look('winter-window', 'Winter Window', 'Cool overcast light, pale colour and a gentle glow.', { wb: -.32, awb: .1, tint: .06, haze: .65, soft: .4, corner: .55, sat: .68, contrast: .1, exposure: .15, detail: .3, shadow: .35, luma: 250, headsw: 0, tapenoise: .22 });
-  look('wedding', 'Wedding Video', 'Diffusion glass on the lens and lifted, creamy light.', { haze: 1, soft: .4, corner: .5, bloom: .55, exposure: .2, wb: .22, tint: .12, awb: .1, sat: .78, contrast: .34, black: .05, detail: .25, luma: 330, bleed: .4, tapenoise: .16, dropouts: 0, jitter: .08, headsw: 0, vig: .3, smear: .4 }, '4:3');
-  look('beach-holiday', 'Beach Holiday', 'Hard sun, clipped whites and strong blues.', { exposure: .3, knee: .1, sat: 1.25, wb: .08, haze: .4, detail: .7, contrast: .4, luma: 270, bloom: .4, ca: .5, headsw: 0, shadow: .15 });
+  look('wedding', 'Wedding Video', 'Diffusion glass on the lens and lifted, creamy light.', { haze: 1, soft: .4, corner: .55, bloom: .6, exposure: .42, wb: .22, tint: .12, awb: .1, sat: .82, contrast: .3, black: .05, detail: .3, luma: 330, bleed: .4, tapenoise: .16, dropouts: 0, jitter: .08, headsw: 0, vig: .08, smear: .3 }, '4:3');
+  look('beach-holiday', 'Beach Holiday', 'Hard sun, clipped whites and strong blues.', { exposure: .5, knee: 0, sat: 1.45, wb: .02, awb: .1, tint: -.05, haze: .18, soft: .15, corner: .4, vig: .08, detail: .9, contrast: .6, luma: 300, bloom: .45, ca: .5, headsw: 0, shadow: -.1 });
   look('better-tape', 'Good Tape', 'The expensive camcorder: 400 lines, clean colour, still soft at the edges.', { luma: 400, bleed: .3, slip: .1, haze: .35, soft: .15, corner: .35, detail: .4, tapenoise: .14, dropouts: 0, jitter: .06, headsw: 0, noise: .3, sat: 1, contrast: .3, knee: .7 });
-  look('night-street', 'Night Street', 'Gain wide open under street lamps, streaks and all.', { gain: 20, noise: 1.1, smear: .7, bloom: .7, haze: .6, soft: .35, corner: .55, wb: .15, awb: .1, sat: 1.05, black: .05, contrast: .4, luma: 240, bleed: .7, shadow: .5, tapenoise: .38, exposure: .1, headsw: .12 });
+  look('night-street', 'Night Street', 'Gain wide open under street lamps, streaks and all.', { gain: 20, noise: 1.2, exposure: -.6, smear: .8, bloom: .8, haze: .65, soft: .35, corner: .6, vig: .5, wb: -.12, tint: .12, awb: 0, sat: 1.1, black: .05, contrast: .5, luma: 240, bleed: .7, shadow: .7, tapenoise: .38, headsw: .12 });
   look('nightshot', 'Infrared Night', 'Green infrared picture lit by a small lamp on the camera.', { sensor: 3, spot: .8, gain: 22, noise: 1.3, haze: .55, soft: .4, corner: .6, bloom: .6, smear: .3, contrast: .35, detail: .5, luma: 270, black: .03, tapenoise: .3, headsw: 0 });
   look('skate', 'Skate Tape', 'Screw-on fisheye with black corners and punchy colour.', { barrel: .85, corner: .75, soft: .15, ca: .8, vig: .2, haze: .3, detail: .75, sat: 1.15, contrast: .45, luma: 380, bleed: .4, tapenoise: .18, noise: .35, wb: -.05, tint: -.1, headsw: 0, smear: .45, motion: 1 }, '4:3');
-  look('mini-digital', 'Early Digital Tape', 'Turn-of-the-century digital camcorder: crisp outlines, small blocks, thin colour.', { tape: 4, luma: 440, bleed: .5, slip: 0, detail: .95, haze: .25, soft: .2, corner: .35, tapenoise: 0, jitter: 0, headsw: 0, dropouts: 0, compress: .45, noise: .45, sat: .95, wb: -.04, knee: .3, contrast: .3, smear: .5 });
+  look('mini-digital', 'Early Digital Tape', 'Turn-of-the-century digital camcorder: crisp outlines, small blocks, thin colour.', { tape: 4, luma: 440, bleed: .5, slip: 0, detail: 1.25, haze: .16, soft: .1, corner: .3, tapenoise: 0, jitter: 0, headsw: 0, dropouts: 0, compress: .55, noise: .45, sat: .78, wb: -.16, tint: -.06, awb: .1, knee: .1, contrast: .42, smear: .5 });
   look('digital-dusk', 'Digital Dusk', 'Early digital tape in fading light, blue and noisy.', { tape: 4, luma: 420, bleed: .7, slip: 0, detail: .7, haze: .55, soft: .35, corner: .5, tapenoise: 0, jitter: 0, headsw: 0, dropouts: 0, compress: .6, gain: 18, noise: 1, wb: -.3, awb: .1, sat: .85, shadow: .5, smear: .6, bloom: .5, contrast: .3 });
   look('digital-dropout', 'Dirty Digital Tape', 'Clogged heads on digital tape, blocks falling out.', { tape: 4, luma: 440, slip: 0, detail: .8, haze: .3, tapenoise: 0, jitter: 0, headsw: 0, dropouts: .95, compress: .85, sat: 1.05, contrast: .3 });
   look('long-play', 'Six Hour Tape', 'Slowest tape speed, recorded over many times.', { tape: 3, luma: 230, tapenoise: .42, bleed: .8, slip: .6, jitter: .45, dropouts: .3, headsw: .3, sat: .85, haze: .4, wb: .12, detail: .6 });

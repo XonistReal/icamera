@@ -141,7 +141,7 @@ function bend(px, W, H, params, o = {}) {
     if (slip) { sig.set(line.subarray(slip), 0); sig.set(line.subarray(0, slip), W - slip); } else sig.set(line);
     // ---- output amplifier
     if (kHs) { hc = 0; for (let x = 0; x < W; x++) { const c = sig[x] + hc; hc = c * kHs; sig[x] = c - hc; } }
-    if (kRs) { const a = p.reset, b = 1 - a, g = Math.min(1, sh * 1.6); node = 0; for (let x = 0; x < W; x++) { const q = sig[x]; node = node * kRs + q * g; sig[x] = q * b + node * a; } }
+    if (kRs) { const a = p.reset, b = 1 - a, g = Math.min(1, sh * 1.6) * Math.min(1, ((.7 - .685 * p.reset) / .55) ** .85); /* the node holds only so much: a fully stuck gate must not just white out */ node = 0; for (let x = 0; x < W; x++) { const q = sig[x]; node = node * kRs + q * g; sig[x] = q * b + node * a; } }
     if (p.echo) { const k = p.echo * .65; for (let x = ec; x < W; x++) sig[x] += k * sig[x - ec]; if (k) { const n = 1 / (1 + k * .7); for (let x = 0; x < W; x++) sig[x] *= n; } }
     if (p.edge) { const k = p.edge * 5; let a = sig[0], b = sig[1]; const f = 1 / (1 + ed * .8), n = W - 1; for (let x = 0; x < n; x += 2) { const q = sig[x], r = sig[x + 1]; a += (q - a) * f; b += (r - b) * f; sig[x] = q + k * (q - a); sig[x + 1] = r + k * (r - b); } }
     if (p.sag) { const k = p.sag * 1.1, f = 1 - sagA; for (let x = 0; x < W; x++) { const q = sig[x]; ref = ref * sagA + q * f; sig[x] = q - k * ref; } }

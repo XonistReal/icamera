@@ -50,12 +50,12 @@ var IC = globalThis.IC || (globalThis.IC = { engines: {}, looks: [] });
   const S16 = spiral(16), S10 = spiral(10);
   const SEG = [63, 6, 91, 79, 102, 109, 125, 7, 127, 111];
 
-  // An 8-bit picture has already clipped its lamps and skies; guess some of the missing light back so they can spill.
+  // An 8-bit picture has already clipped its lamps and skies; guess some of the missing light back so they can spill. g: how much; the picture itself gets little, or skin and teeth break into white dots.
   const LIGHT = IC.GLSL + `
-vec3 light(vec3 s){vec3 c=toLin(s);float m=mix(max(c.r,max(c.g,c.b)),dot(c,vec3(.2126,.7152,.0722)),.5),k=smoothstep(.76,1.,m);return c*(1.+5.*k*k);}
+vec3 light(vec3 s,float g){vec3 c=toLin(s);float m=mix(max(c.r,max(c.g,c.b)),dot(c,vec3(.2126,.7152,.0722)),.5),k=smoothstep(.83,1.,m);return c*(1.+g*k*k);}
 `;
   const DOWN = LIGHT + `uniform sampler2D t;uniform vec2 px;uniform float ev;
-void main(){vec3 s=vec3(0.);float a=0.;for(int y=0;y<4;y++)for(int x=0;x<4;x++){vec3 c=light(texture(t,uv+(vec2(x,y)-1.5)*.25*px).rgb)*ev;s+=c;a+=max(0.,dot(c,vec3(.3,.5,.2))-1.);}o=vec4(s,a)/16.;}`;
+void main(){vec3 s=vec3(0.);float a=0.;for(int y=0;y<4;y++)for(int x=0;x<4;x++){vec3 c=light(texture(t,uv+(vec2(x,y)-1.5)*.25*px).rgb,5.)*ev;s+=c;a+=max(0.,dot(c,vec3(.3,.5,.2))-1.);}o=vec4(s,a)/16.;}`;
   const BLUR = `uniform sampler2D t;uniform vec2 d,dv;uniform float sg;
 void main(){vec3 s=vec3(0.);float a=0.,w=0.,wa=0.;for(int i=-10;i<=10;i++){float f=float(i)*.3,k=exp(-.5*f*f);s+=k*texture(t,uv+d*f*sg).rgb;w+=k;}
 if(dv.y>0.)for(int i=-18;i<=18;i++){float e=exp(-abs(float(i))*.15)-.06;a+=e*texture(t,uv+dv*float(i)).a;wa+=e;}
@@ -82,28 +82,28 @@ void main(){
   vec2 c=.5+(uv-.5)*k*(1.+fringe*.0035*side*r2);
   float sg=sqrt(aper*aper+soft*soft+corner*corner*r2*r2);
   vec3 L=vec3(0.),W=vec3(0.);
-  for(int i=0;i<16;i++){float j=(float((i*7)%16)+.5)/16.-.5;L+=light(texture(src,c+(S16[i]*sg+shake*j)/A).rgb);}
+  for(int i=0;i<16;i++){float j=(float((i*7)%16)+.5)/16.-.5;L+=light(texture(src,c+(S16[i]*sg+shake*j)/A).rgb,1.+4.*min(1.,length(shake)*200.));}
   L/=16.;
-  if(fringe>0.){for(int i=0;i<10;i++)W+=light(texture(src,c+S10[i]*(sg+.0016+.004*fringe)/A).rgb);L=mix(L,W/10.,fringe*vec3(.2,.0,.34));}
+  if(fringe>0.){for(int i=0;i<10;i++)W+=light(texture(src,c+S10[i]*(sg+.0016+.007*fringe)/A).rgb,1.+4.*fringe);L=mix(L,W/10.,fringe*vec3(.3,.0,.55));}
   L*=ev;
   vec4 n=texture(near,c);vec3 w=texture(wide,c).rgb;
   L=mix(L,n.rgb*.62+w*.38,haze);
   float fall=1./pow(1.+vig*.75*r2,2.);
   L*=fall;
   // Flash: the exposure drops for the ambient light, then the burst adds its own.
-  float beam=exp(-2.1*r2);L*=mix(1.,.5,flash)+flash*vec3(3.1,3.3,3.75)*beam;
+  float beam=exp(-2.1*r2);L*=mix(1.,.3,flash)+flash*vec3(3.1,3.3,3.75)*beam;
   float v=dot(L*SENS,f);
   // Spilled charge has no colour of its own; it lands on every filter alike, so it turns slightly violet once
   // white balance lifts red and blue.
   vec3 cs=mix(SENS,vec3(.85),.3);
   v+=bloom*n.a*1.3*dot(f,cs)+smear*dot(texture(smr,vec2(c.x,.5)).rgb*cs,f)*.7;
   if(cmyg==1)v*=.55;
-  float well=12000.*100./iso/(scale*scale);           // electrons for full scale at this gain
+  float well=12000.*100./iso/scale;                   // electrons for full scale at this gain; fewer merged in a shrunken preview, as noise reduction would hide a fully thinned grain
   vec3 g=gauss3(p,seed),h=rand3(p,4177);
   v+=g.x*sqrt(max(v,0.)/well);
   v+=h.x<hot*hot*.0012*scale?h.y*h.y*(.25+iso/1200.)*hot:0.;
   v=min(v,1.);
-  v+=g.y*20.*scale/well+band*(iso/400.+.5)*.004*scale*(gauss3(ivec2(p.y,7),seed).x*.6+gauss3(ivec2(p.x,3),991).x);
+  v+=g.y*20.*scale/well+band*(iso/400.+.5)*.004*(gauss3(ivec2(p.y,7),seed).x*.6+gauss3(ivec2(p.x,3),991).x);
   o=vec4(floor(v*1023.+.5)/1023.,0.,0.,1.);
 }`;
   // Bilinear demosaic (colour at sharp edges is a guess, hence the zipper), white balance, matrix, tone curve, date.
@@ -227,22 +227,22 @@ float n=w.x*w.y+w.x*(w0.y+w3.y)+w.y*(w0.x+w3.x);o=vec4(clamp(c/n,0.,1.),1.);}`;
 
   const look = (id, name, blurb, params, aspect) => IC.looks.push(Object.assign({ id: 'digi-' + id, family: 'digi', name, blurb, params }, aspect ? { aspect } : {}));
   look('dusk', 'Dusk Compact', 'A hazy 2 megapixel pocket camera held up at the end of the day.', { mp: 2, soft: .48, corner: .8, haze: .78, fringe: .45, vignette: .42, exposure: .12, iso: 200, bloom: .3, smear: .06, awb: .15, temp: -.1, tint: .3, colour: 'compact', contrast: .4, sat: 1.12, nr: .5, sharp: .6, jpeg: 78 });
-  look('party', 'Party Flash', 'Hard flash up close, everything behind it gone dark.', { mp: 3.2, soft: .15, corner: .4, haze: .16, fringe: .3, vignette: .5, exposure: -.25, flash: .62, iso: 200, bloom: .2, smear: .05, awb: .1, temp: .06, tint: .08, colour: 'compact', contrast: .55, sat: 1.12, nr: .4, sharp: 1.2, jpeg: 80 });
+  look('party', 'Party Flash', 'Hard, cool flash: hot in the middle, dark toward the edges.', { mp: 3.2, soft: .15, corner: .4, haze: .16, fringe: .3, vignette: 0.6, exposure: -0.6, flash: 0.8, iso: 200, bloom: .2, smear: .05, awb: .1, temp: -0.05, tint: .08, colour: 'compact', contrast: 0.62, sat: 1.12, nr: .4, sharp: 1.2, jpeg: 80 });
   look('floppy', 'Floppy Disk', '640 by 480, squeezed small enough to fit twenty on a disk.', { mp: .31, soft: .25, corner: .3, haze: .22, fringe: .3, vignette: .2, exposure: .1, mosaic: 'cmyg', iso: 100, bloom: .4, smear: .3, awb: .35, temp: -.05, tint: -.05, colour: 'compact', contrast: .4, sat: .95, nr: .3, sharp: 1.6, jpeg: 38 });
   look('flipphone', 'Flip Phone', 'A pinhead lens and a VGA sensor from a hinged phone.', { mp: .31, soft: .5, corner: .5, haze: .42, fringe: .25, vignette: .5, exposure: .05, iso: 320, hot: .15, banding: .4, bloom: 0, smear: 0, awb: .3, temp: -.04, tint: -.28, colour: 'phone', contrast: .35, sat: 1.12, nr: .6, sharp: 1.5, jpeg: 45 });
   look('webcamnight', 'Webcam 2 AM', 'A desk webcam straining in the light of a monitor.', { mp: .31, soft: .4, corner: .4, haze: .4, fringe: .2, vignette: .35, exposure: -.55, iso: 1500, hot: .4, banding: .6, bloom: 0, smear: 0, awb: 0, temp: -.55, tint: .05, colour: 'phone', contrast: .3, sat: 1.05, nr: .7, sharp: 1.1, jpeg: 30 }, '4:3');
   look('keychain', 'Keychain Toy', 'A plastic toy with a tenth of a megapixel and no idea about colour.', { mp: .1, soft: .3, corner: .7, haze: .4, fringe: .5, vignette: .7, distort: .6, exposure: .2, iso: 500, hot: .5, banding: .7, bloom: 0, smear: 0, awb: .45, temp: .28, tint: -.5, colour: 'toy', contrast: .7, sat: 1.7, nr: 0, sharp: .8, jpeg: 55, pixels: 'crisp' });
-  look('firstmega', 'First Megapixel', 'The late nineties: cool, careful colour and jagged edges.', { mp: 1.2, soft: .12, corner: .3, haze: .15, fringe: .4, vignette: .2, iso: 100, mosaic: 'cmyg', bloom: .3, smear: .08, awb: .35, temp: -.16, tint: .05, colour: 'compact', contrast: .35, sat: .88, nr: .2, sharp: 1.6, jpeg: 70 });
-  look('holiday', 'Holiday Four', 'Loud skies and glossy greens from a 4 megapixel compact.', { mp: 4, soft: .1, corner: .3, haze: .1, fringe: .4, vignette: .2, exposure: .1, iso: 80, bloom: .15, awb: .1, temp: .04, colour: 'vivid', contrast: .45, sat: 1.05, nr: .3, sharp: 1.4, jpeg: 85 });
-  look('lastccd', 'Pocket Five', 'A late, well behaved 5 megapixel pocket camera.', { mp: 5, soft: .1, corner: .25, haze: .12, fringe: .2, vignette: .2, distort: .1, iso: 100, bloom: .1, smear: .05, awb: .1, temp: .06, tint: .06, colour: 'compact', contrast: .4, sat: 1.05, nr: .3, sharp: 1, jpeg: 92 });
-  look('earlyslr', 'Early Reflex', 'A bigger sensor and real glass: gentle contrast and little noise.', { mp: 6, soft: .04, corner: .1, haze: .05, fringe: .1, vignette: .3, distort: .04, iso: 60, hot: .03, banding: 0, bloom: 0, smear: 0, awb: .05, temp: .05, colour: 'plain', contrast: .25, sat: 1.02, nr: .1, sharp: .5, jpeg: 96 });
+  look('firstmega', 'First Megapixel', 'The late nineties: cool, careful colour and jagged edges.', { mp: 1.2, soft: .12, corner: .3, haze: .15, fringe: .4, vignette: .2, iso: 100, mosaic: 'cmyg', bloom: .3, smear: .08, awb: .35, temp: -0.34, tint: .05, colour: 'compact', contrast: 0.3, sat: 0.7, nr: .2, sharp: 2.2, jpeg: 55 });
+  look('holiday', 'Holiday Four', 'Loud skies and glossy greens from a 4 megapixel compact.', { mp: 4, soft: .1, corner: .3, haze: 0.04, fringe: .4, vignette: .2, exposure: 0.15, iso: 80, bloom: .15, awb: .1, temp: 0.08, colour: 'vivid', contrast: 0.55, sat: 1.28, nr: .3, sharp: 1.4, jpeg: 85 });
+  look('lastccd', 'Pocket Five', 'A late, well behaved 5 megapixel pocket camera.', { mp: 5, soft: .1, corner: .25, haze: .12, fringe: .2, vignette: .2, distort: .1, iso: 100, bloom: .1, smear: .05, awb: .1, temp: 0, tint: 0.03, colour: 'compact', contrast: 0.36, sat: 0.95, nr: .3, sharp: 1, jpeg: 92 });
+  look('earlyslr', 'Early Reflex', 'A bigger sensor and real glass: gentle contrast and little noise.', { mp: 6, soft: .04, corner: .1, haze: .05, fringe: .1, vignette: 0.2, distort: .04, iso: 60, hot: .03, banding: 0, bloom: 0, smear: 0, awb: .05, temp: 0, colour: 'plain', contrast: 0.06, sat: 0.84, nr: .1, sharp: .5, jpeg: 96 });
   look('mirror', 'Mirror Flash', 'Flash bounced straight back, washed cool and soft.', { mp: 2, soft: .35, corner: .5, haze: .6, fringe: .4, vignette: .55, exposure: -.3, flash: .5, iso: 320, bloom: .4, smear: .1, awb: .2, temp: -.2, tint: .14, colour: 'compact', contrast: .45, sat: .85, nr: .5, sharp: .8, jpeg: 72 });
   look('lastbus', 'Last Bus Home', 'A slow handheld exposure with lamps smearing down the frame.', { mp: 2, soft: .25, corner: .5, haze: .5, fringe: .6, vignette: .4, shake: .28, exposure: .5, iso: 640, hot: .5, bloom: .7, smear: .5, awb: .1, temp: .16, colour: 'compact', contrast: .5, sat: 1.1, nr: .7, sharp: .9, jpeg: 74 });
-  look('superzoom', 'Long Zoom', 'Too much lens for its size, with violet edges on everything bright.', { mp: 3, soft: .2, corner: .4, haze: .28, fringe: 1, vignette: .3, distort: 0, exposure: .15, iso: 100, bloom: .3, smear: .1, awb: .15, colour: 'compact', contrast: .42, sat: 1, nr: .35, sharp: 1.5, jpeg: 82 });
+  look('superzoom', 'Long Zoom', 'Too much lens for its size, with violet edges on everything bright.', { mp: 3, soft: .2, corner: .4, haze: 0.2, fringe: 1, vignette: .3, distort: 0, exposure: .15, iso: 100, bloom: .3, smear: .1, awb: .15, colour: 'compact', contrast: .42, sat: 1, nr: .35, sharp: 1.5, jpeg: 82 });
   look('concert', 'Concert Phone', 'A 1.3 megapixel phone at the back of a loud room.', { mp: 1.3, soft: .4, corner: .5, haze: .55, fringe: .4, vignette: .5, shake: .14, exposure: -.25, iso: 1400, hot: .4, banding: .5, bloom: .2, smear: .35, awb: 0, temp: .1, tint: .12, colour: 'compact', contrast: .55, sat: 1.08, nr: .75, sharp: 1.3, jpeg: 50 });
   look('chat', 'Video Chat', 'Quarter resolution, soft and over-squeezed, for a slow line.', { mp: .1, soft: .3, corner: .3, haze: .35, fringe: .1, vignette: .3, exposure: .1, iso: 300, hot: 0, banding: .3, bloom: 0, smear: 0, awb: .25, temp: .1, tint: 0, colour: 'phone', contrast: .25, sat: .95, nr: .6, sharp: .8, jpeg: 22 }, '4:3');
   look('snowblue', 'Blue Winter', 'White balance set wrong, so the whole day went blue.', { mp: 2, soft: .25, corner: .4, haze: .35, fringe: .35, vignette: .3, exposure: .05, iso: 100, bloom: .25, awb: 0, temp: -.8, tint: -.05, colour: 'compact', contrast: .4, sat: .85, nr: .35, sharp: .9, jpeg: 80 });
-  look('birthday', 'Birthday Table', 'Warm lamps, a little flash and the date in the corner.', { mp: 2, soft: .22, corner: .4, haze: .3, fringe: .3, vignette: .4, exposure: 0, flash: .2, iso: 320, bloom: .25, awb: .05, temp: .34, tint: .03, colour: 'compact', contrast: .42, sat: 1.05, nr: .5, sharp: 1.1, jpeg: 76, stamp: 'on' });
-  look('whiteout', 'White Summer', 'Sun in a cheap lens, highlights gone and shadows glowing.', { mp: 1.3, soft: .3, corner: .5, haze: .8, fringe: .55, vignette: .15, exposure: .6, iso: 64, bloom: .5, smear: .12, awb: .2, temp: .08, tint: .1, colour: 'compact', contrast: .4, sat: .95, nr: .3, sharp: .7, jpeg: 78 });
+  look('birthday', 'Birthday Table', 'Warm lamps, a little flash and the date in the corner.', { mp: 2, soft: .22, corner: .4, haze: .3, fringe: .3, vignette: .4, exposure: 0, flash: 0.3, iso: 320, bloom: .25, awb: .05, temp: 0.55, tint: .03, colour: 'compact', contrast: .42, sat: 1.05, nr: .5, sharp: 1.1, jpeg: 76, stamp: 'on' });
+  look('whiteout', 'White Summer', 'Sun in a cheap lens, highlights gone and shadows glowing.', { mp: 1.3, soft: .3, corner: .5, haze: 0.92, fringe: .55, vignette: .15, exposure: 0.85, iso: 64, bloom: .5, smear: .12, awb: .2, temp: .08, tint: .1, colour: 'compact', contrast: 0.22, sat: 0.8, nr: .3, sharp: .7, jpeg: 78 });
   look('attachment', 'Sent Too Often', 'Squeezed for email until the blocks showed.', { mp: .48, soft: .2, corner: .3, haze: .2, fringe: .3, vignette: .25, iso: 160, awb: .2, colour: 'compact', contrast: .5, sat: 1.15, nr: .4, sharp: 1.8, jpeg: 9 });
 })();

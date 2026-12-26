@@ -20,12 +20,17 @@ const buzz = n => { try { navigator.vibrate && navigator.vibrate(n); } catch {} 
 const Cam = IC.Camera, land = matchMedia('(orientation:landscape)');
 
 // ---------- settings ----------
-const S = { kind: 'film', look: {}, tweaks: {}, mine: [], fav: [], video: false, after: false, sound: true, mic: true, date: false, shape: 'auto', timer: 0, facing: 'environment' };
-try { const o = JSON.parse(localStorage.getItem('icamera2')); if (o && typeof o === 'object') for (const k in S) if (typeof o[k] === typeof S[k] && Array.isArray(o[k]) === Array.isArray(S[k])) S[k] = o[k]; } catch {}
-S.mine = S.mine.filter(l => l && l.id && l.family && l.params); if (!KINDS.some(k => k[0] === S.kind)) S.kind = 'film';
+const S = { kind: 'film', look: {}, tweaks: {}, mine: [], fav: [], video: false, after: false, sound: true, mic: true, date: false, shape: 'auto', timer: 0, facing: 'environment', big: false, rate: false };
+try { const o = JSON.parse(localStorage.getItem('icamera2')); if (o && typeof o === 'object') for (const k in S) if (o[k] != null && typeof o[k] === typeof S[k] && Array.isArray(o[k]) === Array.isArray(S[k])) S[k] = o[k]; } catch {}
+// Saved settings may be old or damaged: keep only what still makes sense.
+const plain = o => !!o && typeof o === 'object' && !Array.isArray(o), text = t => typeof t === 'string' && t !== '';
+S.mine = S.mine.filter(l => plain(l) && text(l.id) && l.id.startsWith('my-') && text(l.name) && text(l.family) && plain(l.params)); S.fav = S.fav.filter(text);
+for (const k in S.tweaks) if (!plain(S.tweaks[k])) delete S.tweaks[k];
+if (!['auto', '3:4', '4:3', '1:1', '9:16'].includes(S.shape)) S.shape = 'auto'; if (![0, 3, 10].includes(S.timer)) S.timer = 0; if (S.facing !== 'user') S.facing = 'environment';
+ if (!KINDS.some(k => k[0] === S.kind)) S.kind = 'film';
 let saveT = 0; const keep = () => { clearTimeout(saveT); saveT = setTimeout(flush, 250); }, flush = () => { try { localStorage.setItem('icamera2', JSON.stringify(S)); } catch {} };
 addEventListener('pagehide', flush);
-if (IC.Sound) IC.Sound.enabled = S.sound;
+if (IC.Sound) IC.Sound.enabled = S.sound; if (Cam) Cam.hiRes = S.big;
 
 const allLooks = () => [...IC.looks.filter(l => IC.engines[l.family]), ...S.mine.filter(l => IC.engines[l.family])];
 const looksIn = f => allLooks().filter(l => l.family === f);
@@ -54,7 +59,6 @@ function board() { // copper tracks under solder mask; every track leaves the ti
   const c = canvasOf(960, 960), x = c.getContext('2d'); x.scale(2, 2); x.lineWidth = 2.4; x.lineJoin = 'round'; const T = [];
   for (let i = 0; i < 7; i++) { const o = i * 7; T.push([[-9, 60 + o], [130 + o * .4, 60 + o], [190 + o * .4, 120 + o], [330 - o * .4, 120 + o], [390 - o * .4, 60 + o], [490, 60 + o]]); T.push([[40 + o, -9], [40 + o, 230 - o * .4], [90 + o, 280 - o * .4], [90 + o, 400 + o * .4], [40 + o, 450 + o * .4], [40 + o, 490]]); T.push([[430 - o, 490], [430 - o, 330 + o * .4], [380 - o, 280 + o * .4], [380 - o, 236]]); T.push([[430 - o, -9], [430 - o, 20]]); }
   for (const [s, o] of [['rgba(0,0,0,.26)', 1], ['rgba(190,255,200,.13)', 0]]) { x.strokeStyle = s; for (const p of T) { x.beginPath(); p.forEach(([a, b], i) => i ? x.lineTo(a, b + o) : x.moveTo(a, b + o)); x.stroke(); } }
-  for (let i = 0; i < 7; i++) { const a = 380 - i * 7, b = 236 - (i % 2) * 7; x.fillStyle = '#a98645'; x.beginPath(); x.arc(a, b, 3.2, 0, 7); x.fill(); x.fillStyle = '#0c1f16'; x.beginPath(); x.arc(a, b, 1.4, 0, 7); x.fill(); }
   return `url(${c.toDataURL()})`;
 }
 function wood(d, w, ht) { for (let y = 0; y < ht; y++) for (let x = 0; x < w; x++) { const u = 6.2831853 / w, v = 6.2831853 / ht, g = Math.sin(y * v * 22 + 2.2 * Math.sin(x * u) + 1.3 * Math.sin(y * v * 3 + x * u * 2)) * .5 + Math.sin(y * v * 61 + 3 * Math.sin(x * u + 1)) * .3; relief(d, (y * w + x) * 4, g * 26 + (rnd() - .5) * 16 - (y % 171 < 2 ? 120 : 0)); } }
@@ -67,7 +71,7 @@ const wideBody = matchMedia('(min-width:700px) and (min-height:560px)'), desk = 
 const SEG = { A: 'abcefgG', B: 'abcdGil', C: 'adef', D: 'abcdil', E: 'adefgG', F: 'aefg', G: 'acdefG', H: 'bcefgG', I: 'adil', J: 'bcde', K: 'efgjm', L: 'def', M: 'bcefhj', N: 'bcefhm', O: 'abcdef', P: 'abefgG', Q: 'abcdefm', R: 'abefgGm', S: 'acdfgG', T: 'ail', U: 'bcdef', V: 'efkj', W: 'bcefkm', X: 'hjkm', Y: 'hjl', Z: 'adjk', 0: 'abcdef', 1: 'bc', 2: 'abdegG', 3: 'abcdG', 4: 'bcfgG', 5: 'acdfgG', 6: 'acdefgG', 7: 'abc', 8: 'abcdefgG', 9: 'abcdfgG', '-': 'gG', '+': 'gGil', '/': 'jk', "'": 'i', '&': 'gGil', '*': 'gGhijklm' };
 const LINE = (() => { const l = 0, r = 1, t = 0, m = .5, b = 1, c = .5; return { a: [l, t, r, t], b: [r, t, r, m], c: [r, m, r, b], d: [l, b, r, b], e: [l, m, l, b], f: [l, t, l, m], g: [l, m, c, m], G: [c, m, r, m], h: [l, t, c, m], i: [c, t, c, m], j: [r, t, c, m], k: [l, b, c, m], l: [c, m, c, b], m: [r, b, c, m] }; })();
 function segChar(x, ch, X, Y, w, ht, t, which) {
-  x.lineWidth = t; for (const s of which) { let [a, b, c, d] = LINE[s]; const dx = (c - a) * w, dy = (d - b) * ht, L = Math.hypot(dx, dy), g = 'hjkm'.includes(s) ? t * .95 : t * .3; const ux = dx / L * g, uy = dy / L * g; x.beginPath(); x.moveTo(X + a * w + ux, Y + b * ht + uy); x.lineTo(X + c * w - ux, Y + d * ht - uy); x.stroke(); }
+  x.lineWidth = t; for (const s of which) { let [a, b, c, d] = LINE[s]; const dx = (c - a) * w, dy = (d - b) * ht, L = Math.hypot(dx, dy), g = 'hjkm'.includes(s) ? t * .95 : t * .3; const ux = dx / L * g, uy = dy / L * g; x.beginPath(); x.moveTo(X + a * w + (s === 'G' ? 0 : ux), Y + b * ht + uy); x.lineTo(X + c * w - (s === 'g' ? 0 : ux), Y + d * ht - uy); /* the two middle bars meet, so a minus reads as one dash */ x.stroke(); }
 }
 // Writes text in 14-segment characters, faint unlit segments included. Dots and colons share the gap after a character.
 function segText(cv, text, { color = '#331500', ghost = 'rgba(70,25,0,.045)', maxW = 15, align = 'left', digits = false, pad = 1 } = {}) {
@@ -85,11 +89,11 @@ function segText(cv, text, { color = '#331500', ghost = 'rgba(70,25,0,.045)', ma
 const view = $('view'), freeze = $('freeze'), shotImg = $('shot'), screenEl = $('screen');
 let pipe = null, live = false, power = 'off', review = null, sheet = null, recording = false, recT = 0, counting = 0, engineErr = '';
 try { pipe = IC.Pipeline(view); pipe.onerror = e => fault(e); } catch (e) { engineErr = 'This browser is missing WebGL 2, which the looks need. Update the phone or try Safari.'; }
-function fault(e) { console.error(e); if (fault.last !== e.message) { fault.last = e.message; toast('That look hit a problem. Turn the wheel to try another.'); } }
-let toastT = 0; function toast(t, ms = 3800) { const e = $('toast'); e.textContent = t; e.hidden = false; (sheet || body).append(e); clearTimeout(toastT); toastT = setTimeout(() => { e.hidden = true; }, ms); }
+function fault(e) { console.error(e); if (fault.last !== e.message) { fault.last = e.message; toast(e.message && e.message.length < 90 && !/^Shader/.test(e.message) ? e.message : 'That look hit a problem. Turn the wheel to try another.'); } }
+const toastEl = $('toast'); let toastT = 0; function toast(t, ms = 3800) { const e = toastEl; e.textContent = t; e.hidden = false; (sheet || body).append(e); clearTimeout(toastT); toastT = setTimeout(() => { e.hidden = true; }, ms); }
 
 let look = null;
-function apply() { look = tuned(base()); const src = live ? Cam.video : null, w = src ? src.videoWidth : 0, ht = src ? src.videoHeight : 0; const wide = src && w ? [w, ht] : land.matches ? [4, 3] : [3, 4]; look.aspect = review ? `${review.w}:${review.h}` : shapeFor(look, ...wide); const [a, b] = look.aspect.split(':'); screenEl.style.setProperty('--r', a / b); try { pipe && pipe.setLook(look); } catch (e) { fault(e); } paintLcd(); keepBtn(); }
+function apply() { look = tuned(base()); const src = live ? Cam.video : null, w = src ? src.videoWidth : 0, ht = src ? src.videoHeight : 0; const wide = src && w ? [w, ht] : land.matches ? [4, 3] : [3, 4]; look.aspect = review ? `${review.w}:${review.h}` : recording ? startRec.look.aspect : shapeFor(look, ...wide); const [a, b] = look.aspect.split(':'); screenEl.style.setProperty('--r', a / b); try { pipe && pipe.setLook(look); } catch (e) { fault(e); } paintLcd(); keepBtn(); }
 const same = l => l.id + JSON.stringify(l.params);
 function keepBtn() { const r = review, diff = r && r.done && r.sig !== same(look); $('keep').hidden = !diff; if (r) { shotImg.hidden = !r.url || diff; r.dirty = true; } }
 
@@ -101,14 +105,14 @@ function paintLcd() {
   segText(lcdC, lcdMsg || b.name, { maxW: 15.5 }); $('lcd').setAttribute('aria-label', `${kindName(S.kind)}, ${b.name}. See all looks`);
   const w = $('wheel'); w.setAttribute('aria-valuemin', 1); w.setAttribute('aria-valuemax', list.length); w.setAttribute('aria-valuenow', i + 1); w.setAttribute('aria-valuetext', b.name);
 }
-function paintOsd() { $('osd-timer').textContent = S.timer ? `Timer ${S.timer}` : ''; $('osd-timer').hidden = !S.timer; const p = $('osd-shape'); p.textContent = S.shape; p.hidden = S.shape === 'auto'; $('osd').hidden = power === 'off'; }
+function paintOsd() { $('osd-timer').textContent = S.timer ? `Timer ${S.timer}` : ''; $('osd-timer').hidden = !S.timer; const p = $('osd-shape'); p.textContent = S.shape; p.hidden = S.shape === 'auto'; $('osd-rate').hidden = !S.rate; $('osd').hidden = power === 'off'; }
 function lamp() { $('lamp').className = 'jewel ' + (recording ? 'rec' : power === 'on' ? 'on' : power === 'wait' ? 'wait' : ''); }
 
 let raf = 0, tick = 0;
 function loop() {
   raf = requestAnimationFrame(loop); if (!pipe || document.hidden) return; if (sheet && !recording) return;
   const busy = pipe.busy(); view.classList.toggle('under', live && busy && !review); // plain picture while a slow look is still working
-  if (busy) return; tick++;
+  if (busy) return; tick++; if (S.rate && tick % 20 === 0) $('osd-rate').textContent = live && !review ? `${pipe.stats.fps} fps` : '';
   try {
     if (review) { if (shotImg.hidden && !freezeOn && (review.dirty || tick % 5 === 0)) { pipe.frame(review.small, {}); review.dirty = false; } }
     else if (live && Cam.video.videoWidth) pipe.frame(Cam.video, { mirror: Cam.mirror, raw: S.after && !S.video });
@@ -125,8 +129,8 @@ async function switchOn(facing = S.facing, deviceId) {
   catch (e) { if (n !== startN) return; live = false; noLive(e.code); } finally { clearTimeout(slow); }
 }
 function noLive(code) {
-  if (code === 'unavailable' && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) return setPower('off', 'The camera did not start. Tap to try again.');
-  const m = $('msg'); m.replaceChildren(h('b', null, 'Ready to shoot'), h('p', null, 'The live picture is switched off here. Press the shutter and your phone\u2019s own camera opens. The photo is developed as soon as you take it.'), icon('next'),
+  if (code === 'unavailable' && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) return setPower('off', 'The camera did not start. Tap to try again, or press the shutter to use your phone\u2019s own camera.');
+  const m = $('msg'); m.replaceChildren(h('b', null, 'Ready to shoot'), h('p', null, 'The live picture is switched off here. Press the shutter and your phone\u2019s own camera opens. The photo is developed as soon as you take it.'), icon('next'), code === 'denied' ? h('p', null, 'For the live picture, allow the camera for this page in the browser\u2019s website settings.') : '',
     code !== 'none' && navigator.mediaDevices ? h('button', { onclick: () => switchOn() }, 'Try the live picture again') : '');
   m.querySelector('svg').classList.add('arrow'); setPower('on');
 }
@@ -200,11 +204,14 @@ async function work() {
     try {
       const out = await develop(j.orig, j.look, j.stamp, j.when, v => setLeds(v)), r = await file(out, j.orig, j.look, j.when); drop(out); queue.shift();
       if (review && j.review === review) { if (review.url) URL.revokeObjectURL(review.url); review.url = URL.createObjectURL(r.blob); shotImg.src = review.url; review.done = true; keepBtn(); } else drop(j.orig);
-      trayPut(r.thumb, true); play('eject');
-    } catch (e) { console.error(e); queue.shift(); if (!j.review) drop(j.orig); else { review && (review.done = true); } toast(e.message && e.message.length < 90 ? e.message : 'That photo did not come out. Try again.'); }
+      trayPut(r.thumb, true); play('eject'); if (sheet === $('roll') && !viewing) rollGrid(false);
+    } catch (e) { console.error(e); queue.shift();
+      if (!j.review) { // never lose the shot: keep the plain picture so it can be developed again from the roll
+        try { const r = await file(j.orig, j.orig, j.look, j.when); drop(j.orig); trayPut(r.thumb, true); toast('The look failed, so the plain photo was saved. Open the roll to try again.', 6000); continue; } catch (x) { console.error(x); }
+        drop(j.orig); } else { review && (review.done = true); } toast(e.message && e.message.length < 90 ? e.message : 'That photo did not come out. Try again.'); }
     if (!exposing) letGo();
   }
-  setLeds(null); working = false;
+  if (!exposing) letGo(); setLeds(null); working = false;
 }
 let trayURL = ''; function trayPut(b, anim) { if (trayURL) URL.revokeObjectURL(trayURL); const t = $('tray-p'); trayURL = b ? URL.createObjectURL(b) : ''; t.classList.remove('drop'); t.replaceChildren(...(b ? [h('img', { src: trayURL, alt: '' })] : [])); if (anim) { void t.offsetWidth; t.classList.add('drop'); } }
 async function trayLast() { try { const l = await IC.Roll.list(); trayPut(l[0] && l[0].thumb); } catch {} }
@@ -218,12 +225,12 @@ function stopCount(ok = false) { clearTimeout(countT); counting = 0; $('count').
 let recStarting = false, clock = 0; const mmss = t => { const s = Math.floor(t / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 async function startRec() {
   if (recStarting) return; recStarting = true;
-  try { play('motor'); await IC.Recorder.start(view, { mic: S.mic }); recording = true; recT = Date.now(); startRec.look = look; body.classList.add('recording'); $('shutter').setAttribute('aria-label', 'Stop recording'); $('osd-rec').hidden = false; $('osd-time').textContent = '0:00'; clock = setInterval(() => { const t = Date.now() - recT; $('osd-time').textContent = mmss(t); if (t > 3e5) { stopRec(); toast('Recording stops at five minutes.'); } }, 250); if (S.mic && !IC.Recorder.sound) toast('Recording without sound. The microphone is not allowed.'); }
-  catch (e) { toast(e.message || 'Recording could not start.'); } recStarting = false; lamp();
+  try { play('motor'); pipe.lock(true); await IC.Recorder.start(view, { mic: S.mic }); startRec.look = look; recording = true; recT = Date.now(); body.classList.add('recording'); $('shutter').setAttribute('aria-label', 'Stop recording'); $('osd-rec').hidden = false; $('osd-time').textContent = '0:00'; clock = setInterval(() => { const t = Date.now() - recT; $('osd-time').textContent = mmss(t); if (t > 3e5) { stopRec(); toast('Recording stops at five minutes.'); } }, 250); if (S.mic && !IC.Recorder.sound) toast('Recording without sound. The microphone is not allowed.'); }
+  catch (e) { pipe.lock(false); toast(e.message || 'Recording could not start.'); } recStarting = false; lamp();
 }
 async function stopRec() {
   if (!recording) return; recording = false; clearInterval(clock); body.classList.remove('recording'); $('shutter').setAttribute('aria-label', 'Record a video'); $('osd-rec').hidden = true; lamp(); setLeds('run'); lcdSay('Saving', 900); play('click'); const l = startRec.look, k = 420 / Math.min(view.width, view.height), t = canvasOf(view.width * k, view.height * k), w = view.width, ht = view.height; t.getContext('2d').drawImage(view, 0, 0, t.width, t.height);
-  try { const r = await IC.Recorder.stop(), thumb = await toBlob(t, .85); await IC.Roll.add({ blob: r.blob, thumb, original: null, look: { id: l.id, family: l.family, name: l.name, params: l.params, ms: r.ms }, kind: 'video', w, h: ht }); trayPut(thumb, true); play('eject'); } catch (e) { toast(e.message || 'The recording was lost.'); } setLeds(null);
+  try { const r = await IC.Recorder.stop(), thumb = await toBlob(t, .85); await IC.Roll.add({ blob: r.blob, thumb, original: null, look: { id: l.id, family: l.family, name: l.name, params: l.params, ms: r.ms }, kind: 'video', w, h: ht }); trayPut(thumb, true); play('eject'); } catch (e) { toast(e.message || 'The recording was lost.'); } pipe.lock(false); setLeds(null);
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden) { if (recording) stopRec(); if (counting) stopCount(); flush(); } });
 
@@ -275,33 +282,33 @@ let pinching = false; { const pts = new Map(); let d0 = 0, z0 = 1; const g = $('
 swipe(wheel, 46, true); swipe($('glass'), 44, false);
 
 // ---------- sheets ----------
-let back = null;
+let back = null, choosing = null; // choosing: a stored photo waiting for a look
 function openSheet(id) { if (recording) { toast('Stop the recording first.'); return false; } if (counting) stopCount(); closeBay(); back = document.activeElement; sheet = $(id); sheet.hidden = false; body.inert = true; play('click'); return true; }
-function closeSheet() { if (!sheet) return; const s = sheet; sheet = null; s.hidden = true; body.append($('toast')); body.inert = false; bookRun++; closeView(); s.replaceChildren(); if (review) review.dirty = true; play('click'); back && back.focus && back.focus({ preventScroll: true }); }
+function closeSheet() { if (!sheet) return; const s = sheet; sheet = null; s.hidden = true; body.append(toastEl); body.inert = false; bookRun++; closeView(); s.replaceChildren(); if (review) review.dirty = true; play('click'); back && back.focus && back.focus({ preventScroll: true }); const c = choosing; choosing = null; c && c.done(null); }
 const closeBtn = f => h('button.tag.sq', { 'aria-label': 'Close', onclick: f }, h('span', null, icon('x')));
 addEventListener('keydown', e => { if (e.key === 'Escape') { if (sheet) viewing ? closeView(true) : closeSheet(); else closeBay(); } else if (e.key === ' ' && !sheet && (document.activeElement === document.body || !document.activeElement)) { e.preventDefault(); press(); } });
 
 // ---------- all looks ----------
 let bookRun = 0, bookTab = '';
 $('b-book').onclick = $('lcd').onclick = () => { if (openSheet('book')) { bookTab = S.kind; book(); } };
-function frameNow() { const s = review ? review.small : live && Cam.video.videoWidth ? Cam.video : null; if (!s) return null; const w = s.videoWidth || s.width, ht = s.videoHeight || s.height, m = Math.min(w, ht), c = canvasOf(320, 320), x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; if (!review && Cam.mirror) { x.translate(320, 0); x.scale(-1, 1); } x.drawImage(s, (w - m) / 2, (ht - m) / 2, m, m, 0, 0, 320, 320); return c; }
+function frameNow() { const s = choosing ? choosing.pic : review ? review.small : live && Cam.video.videoWidth ? Cam.video : null; if (!s) return null; const w = s.videoWidth || s.width, ht = s.videoHeight || s.height, m = Math.min(w, ht), c = canvasOf(320, 320), x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; if (!choosing && !review && Cam.mirror) { x.translate(320, 0); x.scale(-1, 1); } x.drawImage(s, (w - m) / 2, (ht - m) / 2, m, m, 0, 0, 320, 320); return c; }
 let shotNow = null; const previews = new Map();
 function book() {
   shotNow = frameNow(); previews.clear(); const el = $('book'), TABS = [...KINDS.map(k => [k[0], k[1]]), ['fav', icon('star'), 'Favourites'], ['mine', 'Mine', 'My own looks']], cards = h('div.cards', { role: 'tabpanel' });
   const tabs = h('div.tabs', { role: 'tablist' }, TABS.map(([k, t, lb]) => h('button', { role: 'tab', 'aria-label': lb, 'data-k': k, onclick: () => { bookTab = k; play('click'); fill(); } }, t)));
   const count = h('h2', null, 'Looks'); el.replaceChildren(h('div.sheethead', null, count, closeBtn(closeSheet)), tabs, cards);
   function fill() {
-    const run = ++bookRun, list = bookTab === 'fav' ? allLooks().filter(l => S.fav.includes(l.id)) : bookTab === 'mine' ? S.mine.filter(l => IC.engines[l.family]) : looksIn(bookTab), now = base(), todo = []; let on = false;
+    const run = ++bookRun, list = bookTab === 'fav' ? allLooks().filter(l => S.fav.includes(l.id)) : bookTab === 'mine' ? S.mine.filter(l => IC.engines[l.family]) : looksIn(bookTab), now = choosing ? allLooks().find(l => l.id === choosing.id) : base(), todo = []; let on = false;
     for (const b of tabs.children) b.setAttribute('aria-selected', b.dataset.k === bookTab); cards.scrollTop = 0; cards.classList.toggle('nopic', !shotNow);
     const next = async () => { if (on) return; on = true; while (todo.length && run === bookRun) { const [l, pic] = todo.shift(); if (pic.firstChild || !pic.isConnected) continue; try { let c = previews.get(l.id); if (!c) { while (pipe.busy()) await wait(80); if (run !== bookRun) break; const o = await pipe.shoot(shotNow, { look: { ...tuned(l), aspect: '1:1' }, seed: 77 }); c = canvasOf(320, 320); c.getContext('2d').drawImage(o, 0, 0, 320, 320); drop(o); previews.set(l.id, c); } pic.replaceChildren(c); } catch (e) { console.warn(l.id, e); } await wait(16); } on = false; };
     const io = shotNow && pipe && new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { io.unobserve(e.target); todo.push([e.target.look, e.target]); } next(); }, { root: cards, rootMargin: '120px' });
     cards.replaceChildren(...list.map(l => {
       const pic = h('span.pic'), fav = h('button.fav', { 'aria-label': `Favourite ${l.name}`, 'aria-pressed': S.fav.includes(l.id), onclick: () => { const i = S.fav.indexOf(l.id); i < 0 ? S.fav.push(l.id) : S.fav.splice(i, 1); fav.setAttribute('aria-pressed', i < 0); play('click'); keep(); if (bookTab === 'fav') fill(); } }, icon('star')); pic.look = l; if (io) io.observe(pic);
       const mine = l.id.startsWith('my-'); let armed = 0; const rm = mine && h('button.rm', { 'aria-label': `Delete ${l.name}`, onclick: () => { if (!armed) { armed = 1; toast(`Tap the bin again to delete ${l.name}.`); setTimeout(() => { armed = 0; }, 4000); return; } S.mine = S.mine.filter(x => x.id !== l.id); S.fav = S.fav.filter(x => x !== l.id); delete S.tweaks[l.id]; keep(); fill(); apply(); } }, icon('bin'));
-      return h('div.card' + (l === now ? '.on' : ''), null, h('button.pick', { 'aria-current': l === now ? 'true' : null, onclick: () => { pick(l.id); closeSheet(); } }, shotNow && pic, h('b', null, l.name), h('small', null, l.blurb || '')), fav, rm);
+      return h('div.card' + (l === now ? '.on' : ''), null, h('button.pick', { 'aria-current': l === now ? 'true' : null, onclick: () => { const c = choosing; choosing = null; if (!c) pick(l.id); closeSheet(); c && c.done(l); } }, shotNow && pic, h('b', null, l.name), h('small', null, l.blurb || '')), fav, rm);
     }));
     if (!list.length) cards.append(h('p.empty', null, bookTab === 'fav' ? 'Tap the star on any look to keep it here.' : 'Open the service door, turn the knobs until you like it, then press Save. Your looks are kept here.'));
-    count.textContent = shotNow ? 'Looks on your picture' : 'Looks'; const cur = cards.querySelector('.on'); if (cur) cards.scrollTop = Math.max(0, cur.offsetTop - cards.offsetTop - 60);
+    count.textContent = choosing ? 'Develop it as' : shotNow ? 'Looks on your picture' : 'Looks'; const cur = cards.querySelector('.on'); if (cur) cards.scrollTop = Math.max(0, cur.offsetTop - cards.offsetTop - 60);
   }
   fill(); el.querySelector('.sheethead button').focus({ preventScroll: true });
 }
@@ -312,7 +319,7 @@ $('b-door').onclick = () => openBay(true);
 function closeBay() { if (!bayOpen) return; bayOpen = false; body.classList.remove('open'); bay.hidden = true; bay.replaceChildren(); play('click'); requestAnimationFrame(() => { drawWheel(); paintLcd(); }); $('b-door').focus({ preventScroll: true }); }
 function openBay(anim) {
   const fam = S.kind, bent = fam === 'bend'; if (bent) once('--pcb', board); else once('--crinkle', () => tile(320, 320, pebbled(7, 42, .25)));
-  bayOpen = true; body.classList.add('open'); bay.hidden = false; bay.className = bent ? 'pcb' : ''; if (anim) play('eject');
+  bayOpen = true; $('zoom').hidden = true; body.classList.add('open'); bay.hidden = false; bay.className = bent ? 'pcb' : ''; if (anim) play('eject');
   const b = base(), controls = controlsOf(fam), val = k => { const p = tuned(base()).params; return p[k.key] === undefined ? k.def : p[k.key]; };
   const help = h('span', null, bent ? 'Pick a tool, then join a sensor pin to a processor pin.' : 'Drag a knob up or down. Double tap puts it back.');
   const foot = h('div.help'), reset = h('button.tag', { onclick: () => { delete S.tweaks[base().id]; keep(); play('click'); apply(); const y = scroll.scrollTop; openBay(); bay.querySelector('.bayscroll').scrollTop = y; }, 'aria-label': 'Put everything back' }, h('span', null, 'Reset')), save = h('button.tag', { onclick: () => { if (bay.querySelector('.namer')) return; const inp = h('input', { type: 'text', maxlength: 18, 'aria-label': 'Name for your look', placeholder: 'Name your look', autocomplete: 'off', enterkeyhint: 'done' }), ok = () => { const n = inp.value.trim() || 'My look', cur = base(), l = { id: 'my-' + Date.now().toString(36), family: fam, name: n, blurb: `Your own, made from ${cur.name}.`, params: structuredClone(tuned(cur).params), ...(cur.aspect && { aspect: cur.aspect }) }; S.mine.push(l); delete S.tweaks[cur.id]; S.look[fam] = l.id; keep(); apply(); openBay(); toast(`Saved. ${n} is on the wheel and under Mine.`); play('click'); }; const row = h('form.namer', { onsubmit: e => { e.preventDefault(); ok(); } }, inp, h('button.tag', { type: 'submit' }, h('span', null, 'Save'))); row.querySelector('button').type = 'submit'; bay.querySelector('.bayhead').after(row); inp.focus(); } }, h('span', null, 'Save'));
@@ -375,7 +382,7 @@ function patchbay(list, set, tell) {
 // ---------- settings plate ----------
 $('b-setup').onclick = () => {
   if (!openSheet('setup')) return; const row = (k, t, d, f) => { const b = h('button.row', { role: 'switch', 'aria-checked': !!S[k], onclick: () => { S[k] = !S[k]; b.setAttribute('aria-checked', S[k]); f && f(); play('click'); paintLcd(); keep(); } }, h('span', null, h('b', null, t), h('small', null, d)), h('i')); return b; };
-  const p = h('div.plate.metal', null, h('div.sheethead', null, h('h2', null, 'Settings'), closeBtn(closeSheet)), row('sound', 'Sounds', 'Shutter, dials and motor', () => { IC.Sound.enabled = S.sound; }), row('date', 'Date stamp', 'Orange figures shone onto each photo'), row('mic', 'Record sound with video', 'Asks for the microphone the first time'), h('p', null, 'Turn the wheel or swipe the picture to change the look. Pinch to zoom. Everything stays on this phone.'));
+  const p = h('div.plate.metal', null, h('div.sheethead', null, h('h2', null, 'Settings'), closeBtn(closeSheet)), row('sound', 'Sounds', 'Shutter, dials and motor', () => { IC.Sound.enabled = S.sound; }), row('date', 'Date stamp', 'Orange figures shone onto each photo'), row('mic', 'Record sound with video', 'Asks for the microphone the first time'), row('big', 'Larger photos', 'Sharper where the phone allows it, a little slower', () => { Cam.hiRes = S.big; }), row('rate', 'Show frame rate', 'Pictures per second in the viewfinder', paintOsd), h('p', null, 'Turn the wheel or swipe the picture to change the look. Pinch to zoom. Everything stays on this phone.'));
   $('setup').replaceChildren(p); $('setup').onclick = e => { if (e.target === $('setup')) closeSheet(); }; p.querySelector('.row').focus({ preventScroll: true });
 };
 
@@ -386,10 +393,10 @@ const importBtn = () => h('button.tag', { onclick: async () => { let p; try { p 
 async function rollGrid(focus = true) {
   const el = $('roll'); once('--crinkle', () => tile(320, 320, pebbled(7, 42, .25))); try { rollList = await IC.Roll.list(); } catch { rollList = []; } if (sheet !== el) return; free();
   const strip = h('div.strip', null, rollList.map((m, i) => { const u = m.thumb ? URL.createObjectURL(m.thumb) : ''; if (u) rollURLs.push(u); const nm = (m.look && m.look.name) || 'Photo'; return h('button.neg', { 'aria-label': `${m.kind === 'video' ? 'Video' : 'Photo'} ${rollList.length - i}, ${nm}`, onclick: () => { play('click'); openView(i); } }, h('span.im', null, u && h('img', { src: u, alt: '' }), m.kind === 'video' && icon('play')), h('span.cap2', null, h('span', null, rollList.length - i), h('span', null, nm))); }));
-  el.replaceChildren(h('div.sheethead', null, h('h2', null, 'Roll'), importBtn(), closeBtn(closeSheet)), h('div.table', null, rollList.length ? strip : h('p.empty', null, 'Nothing here yet. Close this and press the shutter.'))); if (focus) el.querySelector('.sheethead button:last-child').focus({ preventScroll: true });
+  el.replaceChildren(h('div.sheethead', null, h('h2', null, 'Roll'), importBtn(), closeBtn(closeSheet)), h('div.table', null, rollList.length ? strip : h('p.empty', null, working ? 'Developing. Your photo lands here in a moment.' : 'Nothing here yet. Close this and press the shutter.'))); if (focus) el.querySelector('.sheethead button:last-child').focus({ preventScroll: true });
 }
-async function redevelop(orig, when) { // current look, stored original
-  const l = tuned(base()); toast(`Developing with ${l.name}`, 1500); await wait(60); const out = await develop(orig, l, S.date, when), r = await file(out, orig, l, when); drop(out); trayPut(r.thumb); play('eject'); if (sheet !== $('roll')) return; rollList = await IC.Roll.list(); await openView(rollList.findIndex(m => m.id === r.id)); 
+async function redevelop(orig, when, l = tuned(base())) { // a stored original through another look
+  toast(`Developing with ${l.name}`, 1500); await wait(60); const out = await develop(orig, l, S.date, when), r = await file(out, orig, l, when); drop(out); trayPut(r.thumb); play('eject'); if (sheet !== $('roll')) return; rollList = await IC.Roll.list(); await openView(rollList.findIndex(m => m.id === r.id)); 
 }
 async function decode(blob) { const u = URL.createObjectURL(blob), i = new Image(); try { i.src = u; await i.decode(); const c = canvasOf(i.naturalWidth, i.naturalHeight); c.getContext('2d').drawImage(i, 0, 0); return c; } finally { URL.revokeObjectURL(u); } }
 function closeView(toGrid) { if (!viewing) return; const v = viewing; viewing = null; v.urls.forEach(u => URL.revokeObjectURL(u)); drop(v.canvas); if (toGrid) rollGrid(); }
@@ -404,13 +411,14 @@ async function openView(i) {
   const cmp = was && tool('compare', 'Compare', null, { 'aria-label': 'Hold to see the original' }); if (cmp) { const show = on => { was.hidden = badge.hidden = !on; cmp.classList.toggle('hold', on); }; cmp.onpointerdown = e => { cmp.setPointerCapture(e.pointerId); show(true); }; cmp.onpointerup = cmp.onpointercancel = () => show(false); cmp.onkeydown = e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); show(true); } }; cmp.onkeyup = cmp.onblur = () => show(false); cmp.onclick = null; }
   let aim = false; const scopeOff = () => { aim = false; stage.classList.remove('aim'); micro.hidden = true; info.textContent = line; };
   const tools = h('div.tools', null, tool('save', 'Save', async () => { let r; try { r = await IC.save(it.blob, name); } catch { r = 'hold'; } if (r === 'hold') info.textContent = `Press and hold the ${isV ? 'video' : 'picture'}, then choose Save to Photos.`; else if (r === 'saved') toast('Saved.'); else if (r === 'shared') toast('Done.'); }), cmp,
-    !isV && it.original && tool('again', 'Redevelop', async e => { const b = e.currentTarget; b.disabled = true; let c; try { c = await decode(it.original); await redevelop(c, when.getTime()); } catch (x) { console.error(x); toast('That did not develop. Try again.'); } drop(c); b.disabled = false; }, { 'aria-label': `Develop again with ${base().name}` }),
+    !isV && it.original && tool('again', 'Redevelop', async e => { const b = e.currentTarget; b.disabled = true; let c; try { c = await decode(it.original); } catch { b.disabled = false; return toast('The original could not be read.'); }
+      if (sheet !== $('roll') || viewing !== v) return drop(c); closeSheet(); if (!openSheet('book')) return drop(c); const l0 = it.look || {}; bookTab = looksIn(l0.family).length ? l0.family : S.kind;
+      choosing = { pic: c, id: l0.id, done: async l => { try { if (openSheet('roll')) { await openView(Math.max(0, rollList.findIndex(m => m.id === it.id))); if (l) await redevelop(c, when.getTime(), tuned(l)); } } catch (x) { console.error(x); toast('That did not develop. Try again.'); } drop(c); } }; book(); }, { 'aria-label': 'Develop again with another look' }),
     film && tool('loupe', 'Grain', async () => { if (aim) return scopeOff(); aim = true; stage.classList.add('aim'); info.textContent = 'Tap a spot on the picture to see its crystals.'; if (!v.canvas) try { v.canvas = await decode(it.original); } catch { scopeOff(); } }),
     tool('bin', 'Delete', () => { play('click'); const ask = h('div.ask', null, h('span', { style: 'width:100%;text-align:center' }, `Delete this ${isV ? 'video' : 'photo'}? It cannot be brought back.`), h('button.tag', { onclick: () => ask.replaceWith(tools) }, h('span', null, 'Keep it')), h('button.tag.hot', { onclick: async () => { try { await IC.Roll.remove(it.id); } catch { toast('It could not be deleted.'); return; } trayLast(); rollList = rollList.filter(m => m.id !== it.id); rollList.length ? openView(Math.min(i, rollList.length - 1)) : closeView(true); } }, h('span', null, 'Delete'))); tools.replaceWith(ask); ask.querySelector('button').focus(); }));
-  if (it.original && !isV) info.append(h('br'), `Redevelop uses ${base().name}.`);
   let x0 = null, y0 = 0; stage.onpointerdown = e => { x0 = e.target.closest('button') ? null : e.clientX; y0 = e.clientY; }; stage.onpointerup = e => { if (x0 === null) return; const d = e.clientX - x0; x0 = null; if (Math.abs(d) > 45 && Math.abs(d) > Math.abs(e.clientY - y0)) return openView(i + (d < 0 ? 1 : -1)); if (aim && Math.abs(d) < 10) look2(e); };
   function look2(e) { if (!v.canvas) return; if (!micro.hidden) { micro.hidden = true; info.textContent = 'Tap another spot, or press Grain to finish.'; return; } const r = pic.getBoundingClientRect(), k = Math.min(r.width / it.w, r.height / it.h), u = (e.clientX - r.left - (r.width - it.w * k) / 2) / (it.w * k), q = (e.clientY - r.top - (r.height - it.h * k) / 2) / (it.h * k); if (u < 0 || q < 0 || u >= 1 || q >= 1) return;
-    try { const s = IC.film.scope(v.canvas, it.look.params, u, q); crystals(micro, s); micro.hidden = false; info.textContent = `A square ${s.size} thousandths of a millimetre wide. ${s.dev.toLocaleString()} of ${s.total.toLocaleString()} crystals caught enough light.`; play('dial'); } catch (x) { console.error(x); toast('The microscope could not focus there.'); } }
+    try { const s = IC.film.scope(v.canvas, it.look.params, u, q); crystals(micro, s); micro.hidden = false; info.textContent = `A square ${s.size} thousandths of a millimetre wide. ${s.dev.toLocaleString()} of ${s.total.toLocaleString()} simulated crystals caught enough light.`; play('dial'); } catch (x) { console.error(x); toast('The microscope could not focus there.'); } }
   $('roll').replaceChildren(h('div.sheethead', { style: 'padding-left:4px' }, h('button.tag', { onclick: () => closeView(true) }, h('span', null, icon('back'), 'Roll')), h('h2', { style: 'text-align:center' }, `${rollList.length - i} of ${rollList.length}`), closeBtn(closeSheet)), stage, info, tools);
   tools.querySelector('button').focus({ preventScroll: true });
 }

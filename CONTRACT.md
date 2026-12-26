@@ -25,7 +25,14 @@ The first version ran at 10 frames a second or less on a real phone. Do not brin
 - Never read pixels back synchronously while live (`getImageData`, `readPixels` into memory). Circuit frames go through a pixel buffer and a fence.
 - Preview size follows how long the graphics chip takes. `p.lock(true)` holds it steady while recording; `p.lock(false)` after.
 - `p.stats` has `fps`, `cost` (ms of graphics time) and `long` (preview size). The interface has a small optional frame rate readout.
+- A measurement taken across a pause (drawer open, photo developing, app in the background) says nothing about the look; `gauge()` throws it away. Counting it once pushed the preview down to 480 for good.
 - `IC.Camera.hiRes = true` makes `still()` briefly switch the stream to full size where the browser has no still capture. Sharper, slightly slower. The interface offers it as a photo size switch, off by default.
+
+## When things go wrong
+- `shoot()` waits up to 8 s for lost graphics to return, and tries once more after a loss, a memory error or a worker failure. After a graphics memory failure later photos are 3 MP. It rejects only when the second try fails too.
+- The circuit worker is replaced if it throws, fails to load or stays silent for 10 s. In a sandboxed frame it is started from a copy of its text.
+- After a context loss every engine is created again with a new `g`, so engines must not keep graphics objects outside `create`.
+- Preview size also holds still while `IC.Recorder.recording`.
 
 ## Capture (`js/capture.js`)
 - `IC.Camera`: `await start({facing:'environment'|'user',deviceId})` (rejects with `.code` `'denied'|'none'|'unavailable'`), `stop()`, `video` (HTMLVideoElement), `running`, `facing`, `mirror`, `lenses` `[{id,label,active}]` (rear lenses ordered wide to tele, labels `0.5`, `1`, `tele`), `torch` (null when unsupported, else boolean), `await setTorch(b)`, `zoom` (null or `{min,max,value}`), `await setZoom(n)`, `await still()` gives the best full-size canvas or video source, `onchange` callback.
