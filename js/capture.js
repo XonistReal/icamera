@@ -246,6 +246,8 @@ IC.Recorder = (() => {
   let on = null; // the recording in progress
   const R = {
     supported: typeof MediaRecorder !== 'undefined' && !!HTMLCanvasElement.prototype.captureStream, start, stop, sound: false,
+    // Watching a video must be heard with the ring switch on silent; the app's own clicks must not be.
+    watching(yes) { if (!on) session(yes ? 'playback' : 'ambient'); },
     get recording() { return !!on; },
   };
   const session = t => { try { if (navigator.audioSession) navigator.audioSession.type = t; } catch {} };
@@ -264,6 +266,7 @@ IC.Recorder = (() => {
         session('play-and-record');
         try { me.audio = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true } }); } catch { session('ambient'); }
       }
+      const mt = me.audio && me.audio.getAudioTracks()[0]; for (let i = 0; mt && mt.muted && i < 20; i++) await icWait(50); // iOS can hand over the microphone a moment before it is live
       if (me.dead) throw icErr('empty', 'Recording was stopped before it began.');
       // Encoders do not survive a size change, and the preview changes size with the look and the load,
       // so a fixed, even-sized copy is recorded. Small rasters are enlarged so the encoder keeps their texture.
