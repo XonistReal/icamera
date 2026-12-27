@@ -189,7 +189,9 @@ c=mix(c,1.-exp(-(c-.8)/.35)*.2,step(.8,c));c+=(rand3(ivec2(gl_FragCoord.xy),seed
 
   const cl = (v, a, b) => Math.min(b, Math.max(a, v)), rad = d => d * Math.PI / 180;
   function create(g) {
-    let flip = 0, have = false, size = '', lastTime = 0, lastAt = 0, lastKey = '', tape = null;
+    let flip = 0, have = false, size = '', lastTime = 0, lastAt = 0, lastP = null, tape = null;
+    // The same wires and nearly the same knobs: a look played live moves a little between the last frame and the photo.
+    const alike = (a, b) => a && (a === b || (JSON.stringify(a.wires) === JSON.stringify(b.wires) && controls.every(c => { const x = a[c.key] ?? c.def, y = b[c.key] ?? c.def; return c.options ? x === y : Math.abs(x - y) <= .15 * (c.max - c.min); })));
     const deck = () => tape || (tape = IC.engines.tape && IC.engines.tape.create(g));
     // Settings handed to the tape engine; only wear and format change, the rest stays at its defaults. No lens or camera settings: this is the deck alone.
     const tapeParams = (p, a) => ({ format: p.format, tapenoise: .1 + .6 * a, dropouts: .55 * a, jitter: .08 + .4 * a, headsw: .35 * a, bleed: .4 + .4 * a, rf: .35 * a * a, tracking: Math.max(0, a - .75) * 1.6 });
@@ -199,10 +201,10 @@ c=mix(c,1.-exp(-(c-.8)/.35)*.2,step(.8,c));c+=(rand3(ivec2(gl_FragCoord.xy),seed
       // Same rule as the tape engine: 480 lines across the short side, whichever way the phone is held.
       const short = Math.min(job.w, job.h), h = Math.max(16, Math.round(job.h * 480 / short)), act = Math.max(16, Math.round(job.w * 480 / short * 758 / 640)), q = Math.max(.5, act / 758);
       const sw = Math.round(67 * q), b0 = sw + Math.round(8 * q), a0 = b0 + 36 + Math.round(12 * q); let N = a0 + act + Math.round(22 * q); N += (6 - N % 4) % 4; // half a colour cycle left over per line, as in the real system
-      const T = h + 24, G = [sw, b0, 36, a0], H = [act, N, h, T], lay = { G, H }, key = JSON.stringify(job.params);
+      const T = h + 24, G = [sw, b0, 36, a0], H = [act, N, h, T], lay = { G, H };
       if (!full && size !== N + 'x' + T) { size = N + 'x' + T; have = false; }
       // A photo has no history of its own. It borrows the moment of the oscillators from a live view of the same look, never its picture.
-      const now = performance.now(), warm = full && have && lastKey === key && now - lastAt < 4000 && size === N + 'x' + T;
+      const now = performance.now(), warm = full && have && alike(lastP, job.params) && now - lastAt < 4000 && size === N + 'x' + T;
       const time = (full ? warm ? lastTime : (seed % 997) * .11 : job.time) % 4096;
 
       const wires = (Array.isArray(p.wires) ? p.wires : []).slice(0, 8), M = new Float32Array(13 * 16), use = new Float32Array(16); let onKey = false, coils = [0, 0], fb = 0; const guns = [0, 0, 0];
@@ -247,7 +249,7 @@ c=mix(c,1.-exp(-(c-.8)/.35)*.2,step(.8,c));c+=(rand3(ivec2(gl_FragCoord.xy),seed
         const job2 = { ...job, src: small, w: small.w, h: small.h, params: tapeParams(p, p.after) }, back = tape.deck ? tape.deck(small, job2) : small;
         g.draw(SCREEN, out, { ...face, D: back, flat_: 1, glow: 0, bright: 1, tube: 0, scan: p.gap > 1 ? 0 : p.scan * .7 });
       } else g.draw(SCREEN, out, face);
-      if (!full) { flip = f; have = true; lastTime = job.time; lastAt = now; lastKey = key; }
+      if (!full) { flip = f; have = true; lastTime = job.time; lastAt = now; lastP = job.params; }
       return out;
     }
     return { render, reset() { have = false; tape && tape.reset && tape.reset(); } };

@@ -66,7 +66,8 @@ var IC = globalThis.IC || (globalThis.IC = { engines: {}, looks: [] });
 
   // An 8-bit picture has already clipped its lamps and skies; guess some of the missing light back so they can spill. g: how much; the picture itself gets little, or skin and teeth break into white dots.
   const LIGHT = IC.GLSL + `
-vec3 light(vec3 s,float g){vec3 c=toLin(s);float m=mix(max(c.r,max(c.g,c.b)),dot(c,vec3(.2126,.7152,.0722)),.5),k=smoothstep(.83,1.,m);return c*(1.+g*k*k);}
+uniform float cut; // 0 when copying a finished picture, whose white is only white
+vec3 light(vec3 s,float g){vec3 c=toLin(s);float m=mix(max(c.r,max(c.g,c.b)),dot(c,vec3(.2126,.7152,.0722)),.5),k=smoothstep(.83,1.,m);return c*(1.+g*cut*k*k);}
 `;
   const DOWN = LIGHT + `uniform sampler2D t;uniform vec2 px;uniform float ev;
 void main(){vec3 s=vec3(0.);float a=0.;for(int y=0;y<4;y++)for(int x=0;x<4;x++){vec3 c=light(texture(t,uv+(vec2(x,y)-1.5)*.25*px).rgb,5.)*ev;s+=c;a+=max(0.,dot(c,vec3(.3,.5,.2))-1.);}o=vec4(s,a)/16.;}`;
@@ -85,9 +86,12 @@ vec3 filt(int s){if(cmyg==0)return s==1?vec3(1.,0.,0.):s==2?vec3(0.,0.,1.):vec3(
 const vec3 SENS=vec3(.58,1.,.66);
 `;
   // Lens and photosites: every output pixel is one photosite behind one filter, so only one number survives.
-  const RAW = LIGHT + FILT + `
+  // The lens reads the picture up to 32 times a dot. Live, a first pass (LIT) makes light of it once; photos save the memory instead.
+  const LIT = LIGHT + 'uniform sampler2D t;void main(){vec3 c=toLin(texture(t,uv).rgb);float m=mix(max(c.r,max(c.g,c.b)),dot(c,vec3(.2126,.7152,.0722)),.5),k=smoothstep(.83,1.,m);o=vec4(c,cut*k*k);}';
+  const RAW = lit => LIGHT + FILT + `
 uniform sampler2D src,near,wide,smr;uniform vec2 S16[16],S10[10],shake;uniform ivec2 size;uniform int seed;
 uniform float asp,ev,soft,corner,aper,haze,fringe,vig,bend,flash,iso,hot,band,bloom,smear,scale;
+vec3 pic(vec2 p,float g){${lit ? 'vec4 v=texture(src,p);return v.rgb*(1.+g*v.a);' : 'return light(texture(src,p).rgb,g);'}}
 void main(){
   ivec2 p=ivec2(gl_FragCoord.xy);vec3 f=filt(site(p));
   vec2 A=vec2(asp,1.),q=(uv-.5)*A;float rc=dot(A,A)*.25,r2=dot(q,q)/rc;
@@ -96,9 +100,9 @@ void main(){
   vec2 c=.5+(uv-.5)*k*(1.+fringe*.0035*side*r2);
   float sg=sqrt(aper*aper+soft*soft+corner*corner*r2*r2);
   vec3 L=vec3(0.),W=vec3(0.);
-  for(int i=0;i<16;i++){float j=(float((i*7)%16)+.5)/16.-.5;L+=light(texture(src,c+(S16[i]*sg+shake*j)/A).rgb,1.+4.*min(1.,length(shake)*200.));}
+  for(int i=0;i<16;i++){float j=(float((i*7)%16)+.5)/16.-.5;L+=pic(c+(S16[i]*sg+shake*j)/A,1.+4.*min(1.,length(shake)*200.));}
   L/=16.;
-  if(fringe>0.){for(int i=0;i<10;i++)W+=light(texture(src,c+S10[i]*(sg+.0016+.007*fringe)/A).rgb,1.+4.*fringe);L=mix(L,W/10.,fringe*vec3(.3,.0,.55));}
+  if(fringe>0.){for(int i=0;i<10;i++)W+=pic(c+S10[i]*(sg+.0016+.007*fringe)/A,1.+4.*fringe);L=mix(L,W/10.,fringe*vec3(.3,.0,.55));}
   L*=ev;
   vec4 n=texture(near,c);vec3 w=texture(wide,c).rgb;
   L=mix(L,n.rgb*.62+w*.38,haze);
@@ -107,7 +111,7 @@ void main(){
   // Flash: the exposure drops for the ambient light, then the burst adds its own.
   float beam=exp(-2.1*r2);
   if(flash>0.&&dot(shake,shake)>0.){                  // the burst is far shorter than the shake, so it freezes a second, sharp picture over the smear
-    vec3 z=vec3(0.);for(int i=0;i<6;i++)z+=light(texture(src,c+S16[i*2]*sg/A).rgb,1.);
+    vec3 z=vec3(0.);for(int i=0;i<6;i++)z+=pic(c+S16[i*2]*sg/A,1.);
     L=L*mix(1.,.45,flash)+z/6.*ev*fall*flash*vec3(2.3,2.45,2.8)*beam;
   }else L*=mix(1.,.3,flash)+flash*vec3(3.1,3.3,3.75)*beam;
   float v=dot(L*SENS,f);
@@ -124,6 +128,7 @@ void main(){
   v+=g.y*20.*scale/well+band*(iso/400.+.5)*.004*(gauss3(ivec2(p.y,7),seed).x*.6+gauss3(ivec2(p.x,3),991).x);
   o=vec4(floor(v*1023.+.5)/1023.,0.,0.,1.);
 }`;
+  const RAW_ = [RAW(false), RAW(true)];
   // Bilinear demosaic (colour at sharp edges is a guess, hence the zipper), white balance, matrix, tone curve, date.
   const DEV = IC.GLSL + FILT + `
 uniform sampler2D raw,mean;uniform ivec2 size;uniform mat3 M;uniform vec3 wb;uniform vec4 fx;uniform int comb;uniform float awb,contrast,sat,asp,black,dg[8];uniform int stamp;
@@ -174,14 +179,17 @@ void main(){
     s/=w;o=vec4((cr?s.y:s.x)+.5,0.,0.,1.);
   }
 }`;
-  // JPEG in three passes: rows to frequencies; columns to frequencies, quantise, and back; rows back.
+  // JPEG in four passes: rows to frequencies, columns to frequencies and quantised, columns back, rows back.
+  // Between the passes one dot holds four neighbours along the row, so a block of eight is two dots wide and most of the reading is saved.
   const ROWF = `uniform sampler2D t;uniform float D[64];
-void main(){ivec2 p=ivec2(gl_FragCoord.xy);int u=p.x&7,b=p.x-u;float s=0.;for(int x=0;x<8;x++)s+=D[u*8+x]*(texelFetch(t,ivec2(b+x,p.y),0).r*255.-128.);o=vec4(s,0.,0.,1.);}`;
-  const COLQ = `uniform sampler2D t;uniform float D[64],qy[64],qc[64];uniform int H;
-void main(){ivec2 p=ivec2(gl_FragCoord.xy);int y=p.y&7,b=p.y-y,u=p.x&7;float f[8];for(int i=0;i<8;i++)f[i]=texelFetch(t,ivec2(p.x,b+i),0).r;
-float r=0.;for(int v=0;v<8;v++){float s=0.;for(int i=0;i<8;i++)s+=D[v*8+i]*f[i];float q=p.y<H?qy[v*8+u]:qc[v*8+u];r+=D[v*8+y]*q*floor(s/q+.5);}o=vec4(r,0.,0.,1.);}`;
+void main(){ivec2 p=ivec2(gl_FragCoord.xy);int h=(p.x&1)*4,b=(p.x>>1)*8;vec4 s=vec4(0.);for(int x=0;x<8;x++)s+=vec4(D[h*8+x],D[h*8+8+x],D[h*8+16+x],D[h*8+24+x])*(texelFetch(t,ivec2(b+x,p.y),0).r*255.-128.);o=s;}`;
+  const COLF = `uniform sampler2D t;uniform float D[64],qy[64],qc[64];uniform int H;
+void main(){ivec2 p=ivec2(gl_FragCoord.xy);int v=p.y&7,b=p.y-v,k=v*8+(p.x&1)*4;vec4 s=vec4(0.);for(int i=0;i<8;i++)s+=D[v*8+i]*texelFetch(t,ivec2(p.x,b+i),0);
+vec4 q=p.y<H?vec4(qy[k],qy[k+1],qy[k+2],qy[k+3]):vec4(qc[k],qc[k+1],qc[k+2],qc[k+3]);o=q*floor(s/q+.5);}`;
+  const COLI = `uniform sampler2D t;uniform float D[64];
+void main(){ivec2 p=ivec2(gl_FragCoord.xy);int y=p.y&7,b=p.y-y;vec4 s=vec4(0.);for(int v=0;v<8;v++)s+=D[v*8+y]*texelFetch(t,ivec2(p.x,b+v),0);o=s;}`;
   const ROWI = `uniform sampler2D t;uniform float D[64];
-void main(){ivec2 p=ivec2(gl_FragCoord.xy);int x=p.x&7,b=p.x-x;float s=0.;for(int u=0;u<8;u++)s+=D[u*8+x]*texelFetch(t,ivec2(b+u,p.y),0).r;o=vec4((s+128.)/255.,0.,0.,1.);}`;
+void main(){ivec2 p=ivec2(gl_FragCoord.xy);int x=p.x&7,b=(p.x>>3)*2;o=vec4((dot(vec4(D[x],D[8+x],D[16+x],D[24+x]),texelFetch(t,ivec2(b,p.y),0))+dot(vec4(D[32+x],D[40+x],D[48+x],D[56+x]),texelFetch(t,ivec2(b+1,p.y),0))+128.)/255.,0.,0.,1.);}`;
   const RGB = `uniform sampler2D t;uniform ivec2 size;uniform float lv;
 float bay(ivec2 p){int a=(p.x^p.y)&1,b=p.y&1,c=((p.x^p.y)>>1)&1,d=(p.y>>1)&1;return (float(a*8+b*4+c*2+d)+.5)/16.;} // 4 by 4 dot pattern
 void main(){ivec2 p=ivec2(gl_FragCoord.xy);vec2 h=vec2(size/2),S=vec2(size)*vec2(1.,1.5),q=clamp((vec2(p)+.5)*.5,vec2(.5),h-.5);
@@ -210,7 +218,7 @@ float n=w.x*w.y+w.x*(w0.y+w3.y)+w.y*(w0.x+w3.x);o=vec4(clamp(c/n,0.,1.),1.);}`;
         const L = Math.max(job.w, job.h), gw = 384 * job.w / L, gh = 384 * job.h / L, ev = 2 ** P.exposure;
 
         const down = im('down', gw, gh, F), tmp = im('tmp', gw, gh, F), near = im('near', gw, gh, F);
-        g.draw(DOWN, down, { t: job.src, px: [1 / down.w, 1 / down.h], ev });
+        g.draw(DOWN, down, { t: job.src, cut: job.finished ? 0 : 1, px: [1 / down.w, 1 / down.h], ev });
         g.draw(BLUR, tmp, { t: down, d: [1 / asp, 0], dv: [0, 0], sg: .011 });
         g.draw(BLUR, near, { t: tmp, d: [0, 1], dv: [0, 1.3 / near.h], sg: .011 });
         const w1 = im('wide1', gw / 4, gh / 4, F), wide = im('wide', gw / 4, gh / 4, F);
@@ -222,7 +230,8 @@ float n=w.x*w.y+w.x*(w0.y+w3.y)+w.y*(w0.x+w3.x);o=vec4(clamp(c/n,0.,1.),1.);}`;
 
         const ang = full ? (job.seed % 628) / 100 : .6, sl = P.shake * .022, cmyg = P.mosaic === 'cmyg' ? 1 : 0;
         const raw = im('raw', W, H, { float: true, nearest: true });
-        g.draw(RAW, raw, { src: job.src, near, wide, smr, S16, S10, shake: [Math.cos(ang) * sl, Math.sin(ang) * sl], size, seed: job.seed | 0, cmyg, asp, ev,
+        const lit = !full && im('lit', job.w, job.h, F); if (lit) g.draw(LIT, lit, { t: job.src, cut: job.finished ? 0 : 1 });
+        g.draw(RAW_[+!!lit], raw, { src: lit || job.src, cut: job.finished ? 0 : 1, near, wide, smr, S16, S10, shake: [Math.cos(ang) * sl, Math.sin(ang) * sl], size, seed: job.seed | 0, cmyg, asp, ev,
           soft: P.soft * .0036, corner: P.corner * .0075, aper: .42 / H, haze: P.haze * .55, fringe: P.fringe, vig: P.vignette, bend: P.distort * .12, flash: P.flash,
           iso: P.iso, hot: P.hot, band: P.banding, bloom: P.bloom, smear: P.smear, scale });
         const now = new Date(), two = n => [SEG[n / 10 | 0], SEG[n % 10]], dg = [...two(now.getFullYear() % 100), 0, ...two(now.getMonth() + 1), 0, ...two(now.getDate())];
@@ -230,13 +239,14 @@ float n=w.x*w.y+w.x*(w0.y+w3.y)+w.y*(w0.x+w3.x);o=vec4(clamp(c/n,0.,1.),1.);}`;
         g.draw(DEV, rgb, { raw, mean, size, cmyg, M: MATRIX[P.colour] || MATRIX.compact, wb: [2 ** (P.temp * .55 + P.tint * .16), 2 ** (-P.tint * .22), 2 ** (-P.temp * .75 + P.tint * .16)],
           awb: P.awb, contrast: P.contrast, sat: P.sat, asp, black: .003 + P.haze * .022, dg, comb: Math.round(P.comb * .012 * W / 2) * 2, fx: EFFECT[P.effect] || EFFECT.off, stamp: P.stamp === 'on' ? 1 : 0 });
         drop('raw');
-        const y1 = im('ycc', ...sheet), a = im('dctA', ...sheet, { float: true, nearest: true }), b = im('dctB', ...sheet, { float: true, nearest: true });
+        const y1 = im('ycc', ...sheet), quarter = [W / 4, sheet[1]], a = im('dctA', ...quarter, { float: true, nearest: true }), b = im('dctB', ...quarter, { float: true, nearest: true });
         g.draw(YCC, y1, { t: rgb, size, S10, nr: P.nr, sharp: P.sharp * (.35 + .65 * scale), rad: 1 + 6 * P.nr * scale });
         g.draw(ROWF, a, { t: y1, D: DCT });
-        g.draw(COLQ, b, { t: a, D: DCT, qy: table(QY, P.jpeg, scale), qc: table(QC, P.jpeg, scale), H });
-        drop('dctA');
-        g.draw(ROWI, y1, { t: b, D: DCT });
+        g.draw(COLF, b, { t: a, D: DCT, qy: table(QY, P.jpeg, scale), qc: table(QC, P.jpeg, scale), H });
+        g.draw(COLI, a, { t: b, D: DCT });
         drop('dctB');
+        g.draw(ROWI, y1, { t: a, D: DCT });
+        drop('dctA');
         g.draw(RGB, rgb, { t: y1, size, lv: P.levels });
         const short = full ? Math.max(1440, Math.min(W, H)) : Math.min(job.w, job.h), ow = Math.round(asp < 1 ? short : short * asp), oh = Math.round(asp < 1 ? short / asp : short);
         const out = im('out', ow, oh);

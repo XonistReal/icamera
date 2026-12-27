@@ -2,6 +2,12 @@
 
 Plain browser scripts, no build step, no dependencies. Everything hangs off the global `IC`. Load order: gl, film, tape, digi, bend, capture, pipeline, ui. Must run in iPhone Safari (WebGL2, highp) and work from any sub-path (relative URLs only).
 
+## Fixed by the owner: the camera body
+The owner said they really like the camera screen as it is. This overrides any other instruction or idea about the body.
+- Do not move, remove, restyle or replace: the Film/Tape/Digital/Bent dial, the small Quick/Crystal and Digital/Analog switches, the Photo/Video and Live/After switches, the shutter, the look display, the ribbed wheel, Looks, Adjust, Make, Roll and the four round top buttons.
+- The library (looks drawer) is what should change: it looked out of place. It must carry the same metal, leather, amber display and switch styling as the body.
+- New features open from existing places (inside Make, Adjust, Settings, Roll, the library or video mode). A small lit mark or counter may appear on the body only while its feature is on; with everything off the body must look the same as in the version before this round.
+
 ## Engines
 `IC.engines[family]`, family is `bend`, `film`, `tape` or `digi`:
 - `controls`: `[{key,label,min,max,step,def,help}]` numeric knobs, or `{key,label,options:[[value,label],...],def,help}` for switches. The UI builds knobs from these, so keep them meaningful, physical, plain-worded. Every key is a field of `look.params`; a missing key means `def`.
@@ -43,6 +49,41 @@ A second film engine that follows light through a real layer stack crystal by cr
 - Roll entries of crystal film carry `dev: {state, seed, stamp, when, frame:[w,h], n}`. `state` is `'wait'` (unfinished, continues by itself), `'quick'` (left alone until asked) or `'done'`; `n` is the crystal count. The queue in `js/ui.js` holds ids only. `localStorage['icamera-bath']` counts tries, so a photo that kills the page twice waits for a tap. Only one loop runs (`Bath.on`), also in the short rest between two photos. Whether a photo was stopped on purpose is read from its own signal, never from the error's name: storage reports a full phone as `AbortError` too.
 - A locked phone stops the page. While somebody waits for a photo to save it, the interface asks for a screen wake lock and says so.
 
+## Sound (`js/audio.js`)
+`IC.Audio.open({mic:true})` resolves to a voice: `{stream, setLook(look), set(knobs), level(), bands(), silent, close()}`. Microphone in, the look's own sound chain, a track for the recorder out. `level()` 0..1 and `bands()` `{bass, mid, high, hit}` also drive pictures. `silent` is true when the microphone has delivered only zeros for a second. `IC.Audio.describe(look)` gives the chain chosen for a look as plain data, taken from the look's own settings (tape format and speed, wear, film gauge, bit depth, bends). `IC.Audio.soak(blob or AudioBuffer, look)` renders offline for tests.
+
+## Before and after the engine (`js/tricks.js`)
+`IC.Tricks(g)` has `before(job, src, tricks)` (light reaching the camera: double exposure, long exposure, light leaks, flash) and `after(job, image, tricks)`, with `reset()`. `IC.Stamp` draws dates and recorder displays by era. A film date is light added before the film engine; a camcorder display is added to the video before tape; a digital date is written on the finished file. `tricks` is plain data: `{double, long, leak, flash, stamp}`, all off by default.
+
+## Chains
+A chain is a look `{family:'chain', params:{steps:[{family, id, params}, ...]}}`, two or three steps, each step photographing or copying the picture of the step before it. The first step has its camera; later steps get a finished picture, so their lens and camera faults are left out unless the look is about them, and a tape step uses `deck`. `IC.Chain.clean(params)` validates. Crystal film steps use the quick solver inside a chain. Pipeline, small pictures, sharing and saving treat a chain like any look.
+
+## Playing a look live
+`P.play = {paramKey: value, ...}` on the pipeline overrides numbers of the current look for the coming frames and for a photo taken now; `P.playing()` returns the look with these values baked in, clamped to the controls.
+
+The panel is opened with Play live in Adjust (`openJam`), never from the body. `js/play.js` (`IC.Play`) is the part without a page: `targets(family)` what can be moved, `moves(family)` the keys to hold, `mapOf(family, own)` the ready-made choices with the owner's on top, `values(look, map, inputs, held, now, spun, calm)` the numbers for `P.play`, `up`/`lean`/`reach` for the tilt. In a chain the most bent step is played.
+- `SLOW` lists settings that rebuild tables or resize the picture. They must never be moved live. Crystal film moves in twelve steps because every change works its light tables out again.
+- `jamTick()` runs once per screen refresh before the frame is drawn. For a camera picture `P.frame` ignores the played numbers when it decides whether to draw, so playing never draws more often than the camera delivers.
+- Freeze feeds a copy of one camera picture, about 30 times a second; the shutter develops that copy. Not during a long exposure.
+- Tilt and microphone are off at first. `jamRest()` lets go of both when the panel closes or the page is hidden, `jamWake()` takes them back. Choices are kept in `S.jam`: `map[family]`, `tilt`, `mic`, `spring`, `tiltby`, `micby`.
+
+## Rolls of film
+- `S.film = {id, look, of, n, blind, time}` is the roll in the camera, `{}` when none; `loaded` is its look with `roll: true`, and `base()` returns it, so nothing else can be chosen. `stuck()` says so and is asked by everything that changes the look. Adjust opens only the accessories.
+- Every picture taken carries `roll: {id, n, of}` in the camera roll. Those are never cleared away and do not count towards the 80; `IC.Roll.stored(id)` is false when the phone had no room. Videos, imports and redeveloped pictures are not on the roll; a double exposure is one frame.
+- `S.rolls = [{id, look, of, n, time, picks}]` are the finished rolls. Written before the developing starts, and found again from the pictures if lost (`known`). After a restart `squareUp` gives back the frame of a picture that never got stored.
+- `hidden(m)`: pictures of a loaded roll with "See photos after developing". Anything that shows pictures must ask it.
+- `js/rolls.js` (`IC.Contact`): `draw({roll, frames, width, per})` gives `{canvas, cells}`; film strips, cassette card, index print or circuit board by category. `mark` draws the pencil. The sheet on screen uses the small pictures and is drawn again when crystal film finishes; the large one is prepared ahead because phones share only straight from a tap.
+
+## Accessories, dates and the needle (`js/ui.js`)
+- Tricks live in `S.tricks` (cleaned by `IC.Tricks.clean`), all off at first, and are set in the case behind Adjust (`openKit`). `fit()` puts the ones that are on into `pipe.tricks`, null when none. An accessory that is on shows one lit mark (`#marks`) in the viewfinder; nothing is ever added to the body. The marks stand at the middle of the right edge, clear of the corners where dates and recorder displays are.
+- A photo keeps `tricks` (with leak seed, time and seconds open) and, for a double exposure, `held`, the first picture. Everything that develops it again must pass both. Photos from before with `dev.stamp` get the 1980s date (`tricksOf`). The light of a long exposure is already in the original.
+- `S.hear` is `'look'`, `'plain'` or `'none'`; `S.tones[lookId]` holds the sound knobs of a look. `Ear` listens only in video mode with nothing open, and is shut otherwise: `listen()` also lets go of the microphone when it is no longer wanted.
+- A chain being built is a `guest` look with `was`, the kind it came from. It is tried out, then kept or turned away; it is never stored unasked.
+- A shared chain carries its machines in the place of the wires: nested codes with `! * $` for `~ , :`, joined by `;`.
+
+## The library (`js/library.js`)
+`IC.Library.shelves` is `{film:[{key,label,blurb}], tape:[...], digi:[...], bent:[...]}`. `IC.Library.of(look)` gives `{shelf, tags:[...]}` for built-in and own looks (own looks inherit from their starting look). `search(text, looks)` ranks looks by name, blurb, tags and everyday words with small typos allowed; `like(look, looks, n)` finds neighbours. New looks need an entry; `test.js` checks that every look has a shelf.
+
 ## Looks
 Each engine file pushes to `IC.looks`: `{id, family, name, blurb, params, aspect?}`. `id` is unique and stable, `blurb` is one short plain sentence, `aspect` like `'3:4'` (default) or `'4:3'`. Names are descriptive, never a real product or brand name.
 
@@ -51,7 +92,7 @@ Each engine file pushes to `IC.looks`: `{id, family, name, blurb, params, aspect
 
 ## Saved and shared looks
 - Settings live in `localStorage.icamera2`: `mine` holds the owner's looks `{id:'my-*',family,name,params,...}`, `tweaks` holds changed settings by look id. Changing a control's key or meaning breaks looks people have saved, so add new controls with a `def` that changes nothing.
-- A shared look is `#look=1~family~from~aspect~key:value,...~wires~name`. `tidy` and `goodWires` in `js/ui.js` let only known settings through, inside their limits, for links and for saved data alike.
+- A shared look is `#look=1~family~from~aspect~key:value,...~wires~name`. `tidy` and `goodWires` in `js/ui.js` let only known settings through, inside their limits, for links and for saved data alike. Links carry exact numbers, not rounded to the step of a knob.
 - Small pictures (Breed, Mix, the looks drawer) use `shoot` on the viewfinder's own canvas, so they wait for photos and recording.
 
 ## Speed rules
@@ -74,9 +115,10 @@ The first version ran at 10 frames a second or less on a real phone. Do not brin
 - `IC.Camera`: `await start({facing:'environment'|'user',deviceId})` (rejects with `.code` `'denied'|'none'|'unavailable'`), `stop()`, `video` (HTMLVideoElement), `running`, `facing`, `mirror`, `lenses` `[{id,label,active}]` (rear lenses ordered wide to tele, labels `0.5`, `1`, `tele`), `torch` (null when unsupported, else boolean), `await setTorch(b)`, `zoom` (null or `{min,max,value}`), `await setZoom(n)`, `await still()` gives the best full-size canvas or video source, `onchange` callback.
 - `IC.nativeShot(front)`: opens the phone's own camera via a file input; resolves with a canvas (EXIF-upright, max 6 MP working size) or null if cancelled. Must be called synchronously in a tap. `IC.pickPhoto()`: same, from the library.
 - `IC.Recorder`: `supported`, `start(canvas,{mic})`, `await stop()` gives `{blob,type,ms}`, `recording`.
-- `IC.Roll`: IndexedDB. `await add({blob,thumb,original,look,kind:'photo'|'video',w,h,dev})` gives id, `await update(id,{blob,thumb,w,h,dev})` swaps parts in place (false when the entry is gone), `await list()` newest first (without big blobs), `await get(id)`, `await remove(id)`, keeps the newest 80; works in memory if storage is blocked.
+- `IC.Roll`: IndexedDB. `await add({blob,thumb,original,look,kind:'photo'|'video',w,h,dev})` gives id, `await update(id,{blob,thumb,w,h,dev})` swaps parts in place (false when the entry is gone), `await list()` newest first (without big blobs), `await get(id)`, `await remove(id)`, keeps the newest 80 single pictures, and all pictures on rolls; works in memory if storage is blocked.
 - `IC.save(blob,name)`: share sheet, else host download, else `<a download>`; resolves `'shared'|'saved'|'cancelled'|'hold'` where `'hold'` means tell the person to press and hold.
-- `IC.Sound`: `play('shutter'|'click'|'dial'|'motor'|'eject')`, synthesised, `enabled`.
+- `IC.saveMany([{blob,name}])`: several files in one share sheet.
+- `IC.Sound`: `play('shutter'|'click'|'dial'|'motor'|'eject'|'wind'|'rewind')`, synthesised, `enabled`.
 
 ## Testing
 `node tools/sheet.js --family film --out /tmp/x.png [--ids a,b] [--pics 0,1] [--full] [--develop]` renders looks over test pictures in Chromium's software renderer and prints milliseconds and page errors. Software rendering is 50x slower than a phone, so judge speed by pass and sample counts.

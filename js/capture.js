@@ -245,28 +245,44 @@ IC.Recorder = (() => {
   const TYPES = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4;codecs=avc1.42E01F,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
   let on = null; // the recording in progress
   const R = {
-    supported: typeof MediaRecorder !== 'undefined' && !!HTMLCanvasElement.prototype.captureStream, start, stop, sound: false,
+    supported: typeof MediaRecorder !== 'undefined' && !!HTMLCanvasElement.prototype.captureStream, start, stop, sound: false, reason: '',
     // Watching a video must be heard with the ring switch on silent; the app's own clicks must not be.
-    watching(yes) { if (!on) session(yes ? 'playback' : 'ambient'); },
+    // IC.Audio waits with the change while a microphone is open, because a change then cuts the microphone off.
+    watching(yes) { IC.Audio.session(yes ? 'playback' : 'ambient'); },
     get recording() { return !!on; },
+    // The sound going into the file right now, 0..1, and whether the microphone has gone quiet.
+    level() { return on && on.voice ? on.voice.out() : 0; }, get silent() { return !!(on && on.voice && on.voice.silent); },
+    setLook(look) { if (on && on.voice) on.voice.setLook(look); }, setSound(knobs) { if (on && on.voice) on.voice.set(knobs); },
   };
-  const session = t => { try { if (navigator.audioSession) navigator.audioSession.type = t; } catch {} };
+  // If a finished file turns out silent although the microphone was heard, the next one records the plain microphone.
+  // 'plain', or 'unsure' when even the plain microphone read as silent and this check cannot be trusted. Forgotten after a month or a browser update, which may have cured it.
+  const RAW = 'icamera-plain-sound', past = v => { try { if (v) localStorage.setItem(RAW, JSON.stringify([v, Date.now(), navigator.userAgent])); const [w, t, ua] = JSON.parse(localStorage.getItem(RAW) || '[]'); return w && ua === navigator.userAgent && Date.now() - t < 2.6e9 ? w : null; } catch { return null; } };
+  // Plays the sound of the finished file in memory. true or false when it could be read, null when it could not.
+  async function hear(blob, ms) {
+    if (blob.size > 6e7 || ms > 90000 || past() === 'unsure') return null;
+    try { const O = window.OfflineAudioContext || window.webkitOfflineAudioContext, b = await blob.arrayBuffer(), a = await icWithin(new Promise((ok, bad) => { const p = new O(1, 1, 8000).decodeAudioData(b, ok, bad); if (p) p.then(ok, bad); }), 3000); for (let c = 0; c < a.numberOfChannels; c++) { const d = a.getChannelData(c); for (let i = 0; i < d.length; i++) if (d[i] > 2e-5 || d[i] < -2e-5) return true; } return false; } catch { return null; }
+  }
+  // The brightness down the picture, a few times a second, for the buzz of looks where video leaks into sound.
+  function eye(me) {
+    const c = document.createElement('canvas'); c.width = 1; c.height = 16; const x = c.getContext('2d', { willReadFrequently: true }); let slow = 0;
+    const look = async () => { const v = me.voice; if (!v || !me.copy || document.hidden || !v.spec.media.some(m => m.type === 'bent' && m.buzz > .006)) return; try { const b = await createImageBitmap(me.copy, { resizeWidth: 1, resizeHeight: 16, resizeQuality: 'low' }), t = performance.now(); x.drawImage(b, 0, 0); b.close(); const d = x.getImageData(0, 0, 1, 16).data; if (performance.now() - t > 8 && ++slow > 2) clearInterval(me.eye); v.picture(Array.from({ length: 16 }, (_, i) => (d[i * 4] * .3 + d[i * 4 + 1] * .59 + d[i * 4 + 2] * .11) / 255)); } catch { clearInterval(me.eye); } };
+    me.eye = setInterval(look, 350);
+  }
   function build(stream) {
     const ok = t => { try { return MediaRecorder.isTypeSupported(t); } catch { return false; } };
     for (const mimeType of TYPES.filter(ok)) try { return new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 14e6, audioBitsPerSecond: 128e3 }); } catch {}
     return new MediaRecorder(stream);
   }
-  // Resolves once recording has begun. `sound` is false when the microphone was refused.
-  async function start(canvas, { mic = false } = {}) {
+  // Call it in the tap. Resolves once recording has begun. `sound` is false when there is no microphone, `reason` says why.
+  // look: the sound follows it; sound: the knobs of IC.Audio (own, amount, machine, mic).
+  async function start(canvas, { mic = false, look = null, sound = {} } = {}) {
     if (!R.supported) throw icErr('unavailable', 'This browser cannot record video.');
     if (on) throw icErr('busy', 'Already recording.');
-    const me = on = { chunks: [], raf: 0, stream: null, audio: null, rec: null, t0: 0, t1: 0, err: null, dead: false }; R.sound = false;
+    const me = on = { chunks: [], raf: 0, eye: 0, stream: null, voice: null, rec: null, t0: 0, t1: 0, err: null, dead: false }; R.sound = false; R.reason = '';
     const begun = (async () => {
       if (mic && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-        session('play-and-record');
-        try { me.audio = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true } }); } catch { session('ambient'); }
+        try { me.voice = await IC.Audio.open({ mic: true, look, knobs: sound, raw: past() === 'plain' }); if (!me.voice.ok) { R.reason = me.voice.reason || 'The microphone gave no sound.'; me.voice.close(); me.voice = null; } } catch (e) { R.reason = (e && e.message) || 'The microphone could not start.'; }
       }
-      const mt = me.audio && me.audio.getAudioTracks()[0]; for (let i = 0; mt && mt.muted && i < 20; i++) await icWait(50); // iOS can hand over the microphone a moment before it is live
       if (me.dead) throw icErr('empty', 'Recording was stopped before it began.');
       // Encoders do not survive a size change, and the preview changes size with the look and the load,
       // so a fixed, even-sized copy is recorded. Small rasters are enlarged so the encoder keeps their texture.
@@ -274,17 +290,18 @@ IC.Recorder = (() => {
       c.width = Math.round(cw * k / 2) * 2; c.height = Math.round(ch * k / 2) * 2; const x = c.getContext('2d', { alpha: false }); x.imageSmoothingQuality = 'high';
       const put = () => { const w = canvas.width, h = canvas.height, s = Math.min(c.width / w, c.height / h), dw = w * s, dh = h * s; if (Math.abs(dw - c.width) > 2 || Math.abs(dh - c.height) > 2) { x.fillStyle = '#000'; x.fillRect(0, 0, c.width, c.height); x.drawImage(canvas, (c.width - dw) / 2, (c.height - dh) / 2, dw, dh); } else x.drawImage(canvas, 0, 0, c.width, c.height); };
       const loop = () => { me.raf = requestAnimationFrame(loop); put(); }; put();
-      me.stream = c.captureStream(30); if (me.audio) me.audio.getAudioTracks().forEach(t => me.stream.addTrack(t));
+      // All tracks go in before the recorder is made, picture first: a track added later ends the recording in Safari.
+      const cs = c.captureStream(30), at = me.voice && me.voice.track; me.stream = new MediaStream(at ? [...cs.getVideoTracks(), at] : cs.getVideoTracks());
       const go = r => { r.ondataavailable = e => { if (e.data && e.data.size) me.chunks.push(e.data); }; r.onerror = e => { me.err = e.error || new Error('Recorder failed'); }; r.start(); me.rec = r; };
       try { go(build(me.stream)); } catch { go(new MediaRecorder(me.stream)); }
-      me.t0 = performance.now(); me.rec.addEventListener('stop', () => { me.t1 = me.t1 || performance.now(); }); R.sound = !!me.audio; loop();
+      me.t0 = performance.now(); me.rec.addEventListener('stop', () => { me.t1 = me.t1 || performance.now(); }); R.sound = !!at; loop(); if (at) eye(me);
     })();
     me.begun = begun;
     try { await begun; } catch (e) { clean(me); throw e.code ? e : icErr('unavailable', 'Recording could not start.', e); }
   }
   function clean(me) {
-    cancelAnimationFrame(me.raf); for (const s of [me.stream, me.audio]) if (s) s.getTracks().forEach(t => t.stop());
-    if (me.audio) session('ambient'); icDropCanvas(me.copy); if (on === me) on = null;
+    cancelAnimationFrame(me.raf); clearInterval(me.eye); if (me.stream) me.stream.getVideoTracks().forEach(t => t.stop());
+    if (me.voice) me.voice.close(); me.voice = null; icDropCanvas(me.copy); if (on === me) on = null;
   }
   async function stop() {
     const me = on; if (!me) throw icErr('empty', 'Nothing is being recorded.');
@@ -294,9 +311,11 @@ IC.Recorder = (() => {
       const r = me.rec; me.t1 = me.t1 || performance.now();
       if (r.state !== 'inactive') { const done = new Promise(ok => r.addEventListener('stop', ok, { once: true })); try { r.stop(); await icWithin(done, 10000); } catch (e) { me.err = me.err || e; } }
       else await icWait(50); // it ended by itself: let the last piece arrive
-      const type = (r.mimeType || (me.chunks[0] && me.chunks[0].type) || 'video/mp4').split(';')[0], blob = new Blob(me.chunks, { type }); clean(me);
+      const type = (r.mimeType || (me.chunks[0] && me.chunks[0].type) || 'video/mp4').split(';')[0], blob = new Blob(me.chunks, { type }), v = me.voice, had = !!v, heard = had && v.heard > 1e-5, raw = had && v.raw; let reason = R.reason || (v && v.reason) || ''; clean(me);
       if (!blob.size) throw icErr('empty', 'The recording came out empty. Hold it a little longer.', me.err);
-      return { blob, type, ms: Math.round(me.t1 - me.t0) };
+      const ms = Math.round(me.t1 - me.t0), file = had ? await hear(blob, ms) : false; const silent = !had || file === false || (!raw && !heard); // machine noise alone does not count as sound
+      if (had && file === false && (heard || raw)) { past(raw ? 'unsure' : 'plain'); reason = raw ? 'The phone recorded silence.' : 'The phone recorded silence. The next video uses the plain microphone.'; } else if (silent && !reason) reason = had ? 'The microphone sent only silence.' : 'Recorded without the microphone.';
+      return { blob, type, ms, sound: had, silent, plain: raw, reason: silent || raw ? reason : '' };
     })();
   }
   return R;
@@ -305,7 +324,7 @@ IC.Recorder = (() => {
 // ---------- camera roll ----------
 IC.Roll = (() => {
   const KEEP = 80, mem = new Map(); let db = null, opening = null, lastId = 0, asked = false;
-  const R = { add, list, get, update, remove, get persistent() { return !!db && !mem.size; } };
+  const R = { add, list, get, update, remove, stored: id => !mem.has(+id), get persistent() { return !!db && !mem.size; } }; // stored(id) is false for a picture that found no room and lives only until the page closes
   // Safari can leave an open request hanging for ever. Carry on in memory, and use the disk if it wakes up.
   function open() {
     if (db) return Promise.resolve(db); if (opening) return opening;
@@ -334,28 +353,30 @@ IC.Roll = (() => {
   const pack = async b => b instanceof Blob ? { buf: await b.arrayBuffer(), type: b.type } : b;
   const unpack = v => v && v.buf instanceof ArrayBuffer ? new Blob([v.buf], { type: v.type }) : v;
   const plain = v => { try { return v === undefined ? null : JSON.parse(JSON.stringify(v)); } catch { return null; } };
-  async function add({ blob, thumb = null, original = null, look = null, kind = 'photo', w = 0, h = 0, dev = null }) {
-    const id = lastId = Math.max(Date.now(), lastId + 1), meta = { id, time: id, kind, w, h, look: plain(look), type: blob.type, size: blob.size, ...(dev && { dev: plain(dev) }) };
+  // roll: {id, n, of}, a picture taken on a roll of film. Those are never cleared away to make room.
+  // held: the first exposure of a double one; tricks: what was done to the light, so the photo can be developed again the same way.
+  async function add({ blob, thumb = null, original = null, look = null, kind = 'photo', w = 0, h = 0, dev = null, tricks = null, held = null, roll = null }) {
+    const id = lastId = Math.max(Date.now(), lastId + 1), meta = { id, time: id, kind, w, h, look: plain(look), type: blob.type, size: blob.size, ...(dev && { dev: plain(dev) }), ...(tricks && { tricks: plain(tricks) }), ...(roll && { roll: plain(roll) }) };
     if (!asked) { asked = true; try { navigator.storage && navigator.storage.persist && navigator.storage.persist().catch(() => {}); } catch {} }
-    const put = (t, b, o) => tx('readwrite', (m, d) => {
-      m.put({ ...meta, thumb: t }); d.put({ id, blob: b, original: o });
-      const q = m.getAllKeys(); q.onsuccess = () => { for (const k of q.result.slice(0, Math.max(0, q.result.length - KEEP))) { m.delete(k); d.delete(k); } };
+    const put = (t, b, o, f) => tx('readwrite', (m, d) => {
+      m.put({ ...meta, thumb: t }); d.put({ id, blob: b, original: o, ...(f && { held: f }) });
+      const n = m.count(); n.onsuccess = () => { if (n.result <= KEEP) return; const q = m.getAll(); q.onsuccess = () => { const loose = q.result.filter(x => !x.roll); for (const { id: k } of loose.slice(0, Math.max(0, loose.length - KEEP))) { m.delete(k); d.delete(k); } }; };
     });
-    try { await put(thumb, blob, original); }
+    try { await put(thumb, blob, original, held); }
     catch (e) {
-      try { if (!db) throw e; const [t, b, o] = await Promise.all([thumb, blob, original].map(pack)); await put(t, b, o); } // some private modes refuse Blobs
-      catch { mem.set(id, { ...meta, thumb, blob, original }); while (mem.size > 20) mem.delete(mem.keys().next().value); } // full or blocked: keep it for this visit
+      try { if (!db) throw e; const [t, b, o, f] = await Promise.all([thumb, blob, original, held].map(pack)); await put(t, b, o, f); } // some private modes refuse Blobs
+      catch { mem.set(id, { ...meta, thumb, blob, original, ...(held && { held }) }); const loose = [...mem.values()].filter(x => !x.roll); for (const x of loose.slice(0, Math.max(0, loose.length - 20))) mem.delete(x.id); } // full or blocked: keep it for this visit
     }
     return id;
   }
   async function list() {
     let rows = []; try { rows = await tx('readonly', (m, d, box) => { const q = m.getAll(); q.onsuccess = () => { box.v = q.result; }; }); } catch {}
-    const out = rows.map(r => ({ ...r, thumb: unpack(r.thumb) })); for (const { blob, original, ...m } of mem.values()) out.push(m);
-    return out.sort((a, b) => b.id - a.id).slice(0, KEEP);
+    const out = rows.map(r => ({ ...r, thumb: unpack(r.thumb) })); for (const { blob, original, held, ...m } of mem.values()) out.push(m);
+    let n = 0; return out.sort((a, b) => b.id - a.id).filter(x => x.roll || n++ < KEEP);
   }
   async function get(id) {
     id = +id; if (mem.has(id)) return { ...mem.get(id) };
-    try { const [m, d] = await tx('readonly', (m, d, box) => { box.v = []; const a = m.get(id), b = d.get(id); a.onsuccess = () => { box.v[0] = a.result; }; b.onsuccess = () => { box.v[1] = b.result; }; }); return m && d ? { ...m, thumb: unpack(m.thumb), blob: unpack(d.blob), original: unpack(d.original) } : null; } catch { return null; }
+    try { const [m, d] = await tx('readonly', (m, d, box) => { box.v = []; const a = m.get(id), b = d.get(id); a.onsuccess = () => { box.v[0] = a.result; }; b.onsuccess = () => { box.v[1] = b.result; }; }); return m && d ? { ...m, thumb: unpack(m.thumb), blob: unpack(d.blob), original: unpack(d.original), ...(d.held && { held: unpack(d.held) }) } : null; } catch { return null; }
   }
   // Swap in a better picture or a new note. Both halves change together or not at all; false when the entry is gone.
   async function update(id, { blob, thumb, ...rest }) {
@@ -394,12 +415,19 @@ IC.save = (() => {
   };
 })();
 
+// Several pictures at once, [{blob, name}]. Call it in a tap with everything ready. One share sheet on a phone, single downloads elsewhere.
+IC.saveMany = async list => {
+  const files = list.map(({ blob, name }) => new File([blob], name + (/png/.test(blob.type) ? '.png' : '.jpg'), { type: blob.type || 'image/jpeg' }));
+  if (navigator.canShare && navigator.share && matchMedia('(any-pointer:coarse)').matches && !(window.claude && typeof window.claude.use === 'function')) try { if (navigator.canShare({ files })) { await navigator.share({ files }); return 'shared'; } } catch (e) { if (e.name === 'AbortError') return 'cancelled'; }
+  let r = 'saved'; for (const x of list) { r = await IC.save(x.blob, x.name); if (r === 'hold' || r === 'cancelled') return r; await icWait(250); } return r;
+};
+
 // ---------- sounds ----------
 // Struck parts are modelled as a few ringing modes plus a burst of contact noise; motors as commutator hum,
 // gear mesh and pawl ticks. Built once, then played from memory.
 IC.Sound = (() => {
-  const S = { enabled: true, play, render }, bank = new Map(); let ctx = null, out = null;
-  const GAIN = { shutter: .75, click: .5, dial: .4, motor: .4, eject: .6 };
+  const S = { enabled: true, play, render, ready: n => { if (ctx) takes(n); } } /* ready: made ahead, for the two that belong to rolls of film */, bank = new Map(); let ctx = null, out = null;
+  const GAIN = { shutter: .75, click: .5, dial: .4, motor: .4, eject: .6, wind: .5, rewind: .45 };
   const RECIPE = {
     // Leaf shutter: release, blades open, blades close and bounce.
     shutter(k) {
@@ -429,6 +457,16 @@ IC.Sound = (() => {
       k.hit(.018, .35, [[1460, .02, .4], [2930, .014, .3], [4420, .009, .2]], [2000, 8000, .002, .4]);
       k.motor(.07, .50, 150, 17.7, .2, 0); k.air(.08, .5, 900, 4200, .07);
       k.hit(.60, 1, [[155, .026, 1], [390, .018, .7], [870, .010, .5], [1910, .005, .3]], [400, 5000, .006, .9]); k.hit(.632, .3, [[520, .010, .6], [1700, .005, .5]], [1200, 6000, .003, .6]); k.hit(.655, .13, [[560, .010, .6], [2100, .004, .5]], [1500, 6000, .002, .6]);
+    },
+    // Film lever: a fast ratchet out, the frame stops against its catch, and the lever springs home.
+    wind(k) {
+      k.len(.62); k.air(.01, .34, 1800, 7000, .06); for (let i = 0; i < 13; i++) k.hit(.015 + .33 * (i / 13) ** .88, .34 + .02 * i, [[1350, .004, .5], [2900, .0028, .4], [420, .007, .3]], [1600, 8000, .0016, .7]);
+      k.hit(.36, .9, [[290, .014, .8], [980, .008, .5], [2300, .004, .4]], [900, 6500, .003, .8]); k.air(.4, .12, 1200, 5000, .05); k.hit(.53, .55, [[360, .012, .8], [1240, .007, .5], [3300, .003, .3]], [1100, 7000, .0025, .8]);
+    },
+    // The whole roll going back into its can: a longer motor, then the end of the film slips off the spool.
+    rewind(k) {
+      k.len(1.9); k.hit(.004, .6, [[260, .012, .7], [1200, .006, .5]], [900, 6000, .003, .7]); k.motor(.02, 1.45, 262, 11.9, .27, 0); for (let i = 0; i < 9; i++) k.hit(1.5 + i * .024, .5 - i * .045, [[900, .004, .5], [2400, .003, .4]], [1500, 7000, .002, .9]);
+      k.hit(1.74, .8, [[230, .018, .8], [820, .010, .6], [1900, .005, .4]], [700, 6000, .005, .8]);
     },
   };
   // One take of a sound as samples. Every take differs a little, like a real part.
@@ -464,9 +502,9 @@ IC.Sound = (() => {
     try {
       if (!ctx) {
         const A = window.AudioContext || window.webkitAudioContext; if (!A) return;
-        try { if (navigator.audioSession && !IC.Recorder.recording) navigator.audioSession.type = 'ambient'; } catch {} // mix with music, obey the silent switch
+        IC.Audio.session('ambient'); // mix with music, obey the silent switch
         ctx = new A({ latencyHint: 'interactive' }); out = ctx.createGain(); out.connect(ctx.destination);
-        const q = Object.keys(RECIPE), next = () => { const n = q.shift(); if (n) { takes(n); setTimeout(next, 30); } }; setTimeout(next, 30);
+        const q = Object.keys(RECIPE).filter(n => !/wind/.test(n)), next = () => { const n = q.shift(); if (n) { takes(n); setTimeout(next, 30); } }; setTimeout(next, 30);
       }
       if (ctx.state !== 'running') return ctx.resume();
     } catch {}

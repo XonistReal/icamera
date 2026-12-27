@@ -289,9 +289,9 @@ o=vec4(s,1.);}`;
 void main(){vec2 sz=vec2(textureSize(t,0)),p=uv*vec2(cw,sz.y)+vec2(pad-.5,0.)-vec2(0.,.5),f=fract(p);p=floor(p)+.5;
 if(cell>0.)f=mix(f,smoothstep(.2,.8,f),cell);if(shift>0.){float x=uv.x*cw+pad-.5+texelFetch(ln,ivec2(0,int(clamp(p.y,0.,sz.y-1.))),0).x;f.x=fract(x);p.x=floor(x)+.5;}
 vec2 a=f*(-.5+f*(1.-.5*f)),b=1.+f*f*(-2.5+1.5*f),c=f*(.5+f*(2.-1.5*f)),d=f*f*(-.5+.5*f),e=b+c,q=c/e;vec3 s=vec3(0.);
-vec2 P[3]=vec2[3](p-1.,p+q,p+2.),W[3]=vec2[3](a,e,d);
-for(int y=0;y<3;y++)for(int x=0;x<3;x++)s+=texture(t,vec2(P[x].x,P[y].y)/sz).rgb*W[x].x*W[y].y;
-float l=s.x*(1.-scan*.42*(.5+.5*cos(6.2831853*uv.y*sz.y))*(1.-.45*s.x));
+vec2 m=(p+q)/sz,u=(p-1.)/sz,v=(p+2.)/sz; // the four corners weigh next to nothing and are left out
+s=(texture(t,m).rgb*e.x*e.y+texture(t,vec2(u.x,m.y)).rgb*a.x*e.y+texture(t,vec2(v.x,m.y)).rgb*d.x*e.y+texture(t,vec2(m.x,u.y)).rgb*e.x*a.y+texture(t,vec2(m.x,v.y)).rgb*e.x*d.y)/(e.x*e.y+(a.x+d.x)*e.y+e.x*(a.y+d.y));
+float l=scan<=0.?s.x:s.x*(1.-scan*.42*(.5+.5*cos(6.2831853*uv.y*sz.y))*(1.-.45*s.x));
 vec3 r=vec3(l+1.14*s.z,l-.395*s.y-.581*s.z,l+2.032*s.y);r+=(rand3(ivec2(gl_FragCoord.xy),seed)-.5)/255.;o=vec4(clamp(r,0.,1.),1.);}`;
 
   const EY = .115, EF = .057; // how much each earlier copy blurs and hisses in the viewfinder, matched to the full way
@@ -409,9 +409,10 @@ vec3 r=vec3(l+1.14*s.z,l-.395*s.y-.581*s.z,l+2.032*s.y);r+=(rand3(ivec2(gl_FragC
       return out;
     }
     // A raster picture recorded and played back, with no camera in front. Uses its own images, so render() is undisturbed.
+    // job.grow: the last device, so the picture comes back enlarged for the screen as from render().
     function deck(image, job) {
       const p = fill(job.params), short = Math.min(image.w, image.h), k = short > 576 ? 480 / short : 1;
-      return wire((job.full ? 'full:' : '') + 'tape:deck:', image, Math.max(16, Math.round(image.w * k / 8) * 8), Math.max(16, Math.round(image.h * k)), p, job, true, [image.w, image.h]);
+      return wire((job.full ? 'full:' : '') + 'tape:deck:', image, Math.max(16, Math.round(image.w * k / 8) * 8), Math.max(16, Math.round(image.h * k)), p, job, true, job.grow ? null : [image.w, image.h]);
     }
     return { render, deck, quick, reset() { have = false; } };
   }

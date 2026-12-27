@@ -14,7 +14,7 @@
 <link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Semi+Condensed:wght@500;600;700&display=swap">
-<link rel="stylesheet" href="style.css?v=1798397392">
+<link rel="stylesheet" href="style.css?v=1798404331">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
@@ -45,6 +45,15 @@
 <symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20l1-4.5L16.5 4 20 7.5 8.5 19zM14 6.5l3.5 3.5"/></symbol>
 <symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="4"/></symbol>
 <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.3 15.3 5.2 5.2"/></symbol>
+<symbol id="i-scene" viewBox="0 0 24 24"><path d="M3.5 8.5h3.6L8.8 6h6.4l1.7 2.5h3.6v11h-17z"/><circle cx="12" cy="13.6" r="3.4"/></symbol>
+<symbol id="i-like" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="9" height="9" rx="1.5"/><path d="M16 6.5h4.5V11M6.5 16v4.5H11M14.5 14.5h6v6h-6z"/></symbol>
+<symbol id="i-mix" viewBox="0 0 24 24"><circle cx="9" cy="12" r="5.8"/><circle cx="15" cy="12" r="5.8"/></symbol>
+<symbol id="i-leak" viewBox="0 0 24 24"><path d="M4 4v16M8.5 4c2.5 5 2.5 11 0 16M13 8.5l6.5-3M14 12h7M13 15.5l6.5 3"/></symbol>
+<symbol id="i-date" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="1.5"/><path d="M7.5 9v6M11 9h3v6h-3zM17.5 15h.01" /></symbol>
+<symbol id="i-kit" viewBox="0 0 24 24"><rect x="3.5" y="8" width="17" height="12" rx="1.8"/><path d="M9 8V5h6v3M3.5 13h6M14.5 13h6M9.5 11.5h5v3h-5z"/></symbol>
+<symbol id="i-pad" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="2.5"/><circle cx="14.5" cy="9.5" r="2.6"/><path d="M14.5 15v2.5M9 9.5H6.5"/></symbol>
+<symbol id="i-reel" viewBox="0 0 24 24"><path d="M3.5 5.5h8v14h-8zM5.5 5.5V3h4v2.5M11.5 7.5h9v10h-9M14 7.5v2M17.5 7.5v2M14 15.5v2M17.5 15.5v2"/></symbol>
+<symbol id="i-adjust" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.3"/><path d="M12 12 7.8 7.8" stroke-width="2.6"/></symbol>
 </defs></svg>
 
 <main id="cam" class="cam metal">
@@ -67,6 +76,8 @@
       <i id="blink"></i>
     </div>
     <div class="osd" id="osd" aria-hidden="true"><span id="osd-rec" hidden><i></i><b id="osd-time">0:00</b></span><span id="osd-timer" hidden></span><span id="osd-shape" hidden></span><span id="osd-rate" hidden></span></div>
+    <div class="marks" id="marks" hidden></div>
+    <button class="vu" id="vu" hidden><i></i><b>Mic</b></button>
     <canvas id="count" hidden aria-hidden="true"></canvas>
     <div id="msg" class="msg" hidden></div>
     <div id="off" class="off">
@@ -75,6 +86,7 @@
     </div>
     <button id="keep" class="pill" hidden>Keep this version</button>
     <div class="lens" id="lens"></div>
+    <div class="vfbar" id="vfbar" hidden></div>
     <label class="zoom" id="zoom" hidden><input type="range" id="zoom-r" aria-label="Zoom"></label>
   </div></div></section>
 
@@ -103,20 +115,26 @@
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 </main>
 
-<section id="book" class="sheet" role="dialog" aria-modal="true" aria-label="All looks" hidden></section>
+<section id="book" class="sheet metal" role="dialog" aria-modal="true" aria-label="All looks" hidden></section>
 <section id="roll" class="sheet" role="dialog" aria-modal="true" aria-label="Roll" hidden></section>
 <section id="setup" class="sheet small" role="dialog" aria-modal="true" aria-label="Settings" hidden></section>
 <section id="scope" class="sheet" role="dialog" aria-modal="true" aria-label="Microscope" hidden></section>
 <noscript>iCamera needs JavaScript to run.</noscript>
-<script src="js/gl.js?v=1798397392"></script>
-<script src="js/film.js?v=1798397392"></script>
-<script src="js/emulsion.js?v=1798397392"></script>
-<script src="js/tape.js?v=1798397392"></script>
-<script src="js/vbend.js?v=1798397392"></script>
-<script src="js/digi.js?v=1798397392"></script>
-<script src="js/bend.js?v=1798397392"></script>
-<script src="js/capture.js?v=1798397392"></script>
-<script src="js/pipeline.js?v=1798397392"></script>
-<script src="js/ui.js?v=1798397392"></script>
+<script src="js/gl.js?v=1798404331"></script>
+<script src="js/film.js?v=1798404331"></script>
+<script src="js/emulsion.js?v=1798404331"></script>
+<script src="js/tape.js?v=1798404331"></script>
+<script src="js/vbend.js?v=1798404331"></script>
+<script src="js/digi.js?v=1798404331"></script>
+<script src="js/bend.js?v=1798404331"></script>
+<script src="js/tricks.js?v=1798404331"></script>
+<script src="js/chain.js?v=1798404331"></script>
+<script src="js/library.js?v=1798404331"></script>
+<script src="js/audio.js?v=1798404331"></script>
+<script src="js/capture.js?v=1798404331"></script>
+<script src="js/pipeline.js?v=1798404331"></script>
+<script src="js/play.js?v=1798404331"></script>
+<script src="js/rolls.js?v=1798404331"></script>
+<script src="js/ui.js?v=1798404331"></script>
 </body>
 </html>

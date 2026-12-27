@@ -125,8 +125,8 @@ var IC = globalThis.IC || (globalThis.IC = { engines: {}, looks: [] });
 
   // ---- shaders ----
   // Phone pictures clip; guess how bright clipped light really was. Generous (k 12) for the glow it causes, mild (k 1) for the picture
-  // itself, where the guess would only magnify compression blocks.
-  const LIGHT = 'vec3 light(vec3 c,float k){c=toLin(c);float m=max(c.r,max(c.g,c.b)),t=max(0.,m-.8)*5.;return c*(1.+k*t*t*t);}';
+  // itself, where the guess would only magnify compression blocks. cut: 0 when copying a finished picture, whose white is only white.
+  const LIGHT = 'uniform float cut;vec3 light(vec3 c,float k){c=toLin(c);float m=max(c.r,max(c.g,c.b)),t=max(0.,m-.8)*5.;return c*(1.+k*cut*t*t*t);}';
   const DOWN = IC.GLSL + LIGHT + 'uniform sampler2D t;uniform vec2 cell;uniform int n;void main(){vec3 s=vec3(0.);for(int y=0;y<n;y++)for(int x=0;x<n;x++)s+=light(texture(t,uv+((vec2(x,y)+.5)/float(n)-.5)*cell).rgb,12.);o=vec4(s/float(n*n),1.);}';
   const HALO = `uniform sampler2D t;uniform vec3 k[${RING.length / 3}];uniform vec2 s;void main(){vec3 a=vec3(0.);for(int i=0;i<${RING.length / 3};i++)a+=texture(t,uv+k[i].xy*s).rgb*k[i].z;o=vec4(a,1.);}`;
   const GLOW = 'uniform sampler2D t;uniform vec2 d;void main(){vec3 a=vec3(0.);float s=0.;for(int i=-14;i<=14;i++){float x=float(i)/14.,w=.75*exp(-x*x*9.)+.25*exp(-x*x*2.5);a+=texture(t,uv+d*x).rgb*w;s+=w;}o=vec4(a/s,1.);}';
@@ -137,15 +137,18 @@ var IC = globalThis.IC || (globalThis.IC = { engines: {}, looks: [] });
 vec3 cloud(vec2 p,float step,int s,vec2 q){ // unit-variance noise, blob size fixed on the film; plain white once blobs are smaller than a pixel
  if(step>2.4)return gauss3(ivec2(p),s);
  vec2 a=p*step/1024.;return(texture(tile,a+off.xy+q).rgb+texture(tile,vec2(-a.y,a.x)*.937+off.zw+q).brg)*.7071;}`;
-  const DEVELOP = IC.GLSL + LIGHT + NOISE + `
+  // A soft lens reads the picture many times a dot. Live, a first pass (LIT) makes light of it once; photos save the memory instead.
+  const LIT = IC.GLSL + LIGHT + 'uniform sampler2D t;void main(){vec3 c=toLin(texture(t,uv).rgb);float q=max(0.,max(c.r,max(c.g,c.b))-.8)*5.;o=vec4(c,cut*q*q*q);}';
+  const DEVELOP = lit => IC.GLSL + LIGHT + NOISE + `
 uniform sampler2D src,halo,glow,dev;uniform mat3 M;uniform vec3 hal,leakc,wt,num;uniform vec2 px,shift,steps,fr;uniform vec4 lk,lk2;uniform float soft,haze,fringe,vig,uneven,stain,spread;uniform int taps,seed,bw;
+vec3 pic(vec2 p){${lit ? 'vec4 v=texture(src,p);return v.rgb*(1.+v.a);' : 'return light(texture(src,p).rgb,1.);'}}
 vec3 lens(vec2 p){
  vec2 c=(p-.5)*fr;float r2=dot(c,c)*4./dot(fr,fr);vec2 off=c*r2*fringe*.02/fr;
  float rad=(soft*(.0011+.0062*r2)+spread)*max(fr.x,fr.y); // blur radius in pixels, worst in the corners
- if(rad<.45){if(fringe<=0.)return light(texture(src,p).rgb,1.);return vec3(light(texture(src,p+off).rgb,1.).r,light(texture(src,p).rgb,1.).g,light(texture(src,p-off).rgb,1.).b);}
+ if(rad<.45){if(fringe<=0.)return pic(p);return vec3(pic(p+off).r,pic(p).g,pic(p-off).b);}
  vec3 a=vec3(0.);float s=0.;
  for(int i=0;i<taps;i++){float f=(float(i)+.5)/float(taps),t=float(i)*2.3999632;vec2 d=vec2(cos(t),sin(t))*sqrt(f)*rad*px;float w=exp(-1.6*f);
-  vec3 v=light(texture(src,p+d).rgb,1.);if(fringe>0.){v.r=light(texture(src,p+d+off).rgb,1.).r;v.b=light(texture(src,p+d-off).rgb,1.).b;}a+=v*w;s+=w;}
+  vec3 v=pic(p+d);if(fringe>0.){v.r=pic(p+d+off).r;v.b=pic(p+d-off).b;}a+=v*w;s+=w;}
  return a/s;}
 float leakAt(vec2 p){ // gaps in the camera back: a soft pool from one edge plus a thin line along the door seam
  vec2 q=lk.x<.5?p:lk.x<1.5?1.-p:lk.x<2.5?p.yx:1.-p.yx;
@@ -169,6 +172,7 @@ void main(){
  vec3 s=.5*num;
  vec3 g0=sin(clamp(asin(sqrt(q0))+n0*s.x,0.,1.5708)),g1=sin(clamp(asin(sqrt(q1))+n1*s.y,0.,1.5708)),g2=sin(clamp(asin(sqrt(q2))+n2*s.z,0.,1.5708));
  o=vec4(g0*g0*wt.x+g1*g1*wt.y+g2*g2*wt.z,1.);}`;
+  const DEVELOP_ = [DEVELOP(false), DEVELOP(true)];
   const SCAN = IC.GLSL + NOISE + `
 uniform vec2 scr;
 uniform sampler2D t,print;uniform vec2 px,fr;uniform float g0,inter,warm,dust,um,rev;uniform vec2 sb;uniform int dseed;
@@ -206,7 +210,7 @@ void main(){
       const beat = job.full ? job.seed : motion ? Math.floor(job.time * fps) * 7919 + 1 : job.seed, seed = beat & 0x7fffffff;
       const cell = Math.max(70, um * 1.9), F = cell / um, dw = Math.max(8, w / F), dh = Math.max(8, h / F), needHalo = p.halo > 0, needGlow = p.haze > 0;
       let down = src, halo = src, glow = src;
-      if (needHalo || needGlow) { down = g.scratch(pre + 'down', dw, dh, { float: true }); g.draw(DOWN, down, { t: src, cell: [1 / down.w, 1 / down.h], n: Math.min(8, Math.max(1, Math.ceil(F / 2))) }); }
+      if (needHalo || needGlow) { down = g.scratch(pre + 'down', dw, dh, { float: true }); g.draw(DOWN, down, { t: src, cut: job.finished ? 0 : 1, cell: [1 / down.w, 1 / down.h], n: Math.min(8, Math.max(1, Math.ceil(F / 2))) }); }
       if (needHalo) { halo = g.scratch(pre + 'halo', dw, dh, { float: true }); g.draw(HALO, halo, { t: down, k: RING, s: [1 / (w * um), 1 / (h * um)] }); }
       if (needGlow) { const gw = 128 * w / L, gh = 128 * h / L, a = g.scratch(pre + 'glowa', gw, down.h, { float: true }); glow = g.scratch(pre + 'glow', gw, gh, { float: true });
         g.draw(GLOW, a, { t: down, d: [.1 * L / w, 0] }); g.draw(GLOW, glow, { t: a, d: [0, .1 * L / h] }); }
@@ -214,7 +218,8 @@ void main(){
       const c0 = 5 * p.grain * (st.cls[0][2] < .3 ? 1.25 : st.cls[0][2] > 1 ? .75 : 1), c1 = c0 * .55, num = st.cls.map((c, i) => { const s = i ? c1 : c0; return p.grain * Math.sqrt(CLUMP) / Math.sqrt(c[2] * (um * um + 12.566 * s * s)); });
       const M = response(st, p), ev = 2 ** p.ev / .18, hs = i => hash(Math.round(p.leakpos * 100) + 1, i), dens = g.scratch(pre + 'dens', w, h, { float: true, nearest: false });
       const weave = motion && !job.full ? [(hash(beat % 9973, 1) - .5) * .0022, (hash(beat % 9973, 2) - .5) * .0035] : [0, 0];
-      g.draw(DEVELOP, dens, { src, halo, glow, dev: T.dev, tile, M, hal: st.halo.map(x => x * p.halo * ev), leakc: st.leak.map(x => x * p.leak * p.leak * 34 * (st.bw ? .45 / x * .6 : 1)), wt: st.cls.map(c => c[1]), num,
+      const lit = !job.full && (p.soft * .0073 + st.spread / long) * L > 1 && g.scratch(pre + 'lit', w, h, { float: true }); if (lit) g.draw(LIT, lit, { t: src, cut: job.finished ? 0 : 1 });
+      g.draw(DEVELOP_[+!!lit], dens, { src: lit || src, cut: job.finished ? 0 : 1, halo, glow, dev: T.dev, tile, M, hal: st.halo.map(x => x * p.halo * ev), leakc: st.leak.map(x => x * p.leak * p.leak * 34 * (st.bw ? .45 / x * .6 : 1)), wt: st.cls.map(c => c[1]), num,
         px: [1 / w, 1 / h], shift: weave, steps: [um / c0, um / c1], fr: [w, h], lk: [Math.floor(hs(1) * 4), .15 + .7 * hs(2), .05 + .1 * hs(3), .2 + .4 * hs(4)], lk2: [.12 + .5 * hs(5), hs(6) * 6, .012 + .03 * hs(7), hs(8) > .5 ? 1 : 0],
         soft: p.soft, haze: p.haze, fringe: p.fringe, vig: p.vignette, uneven: p.uneven, stain: st.bw ? Math.max(0, p.tone) : 1, /* silver is grey however it develops; only a toning bath stains it */ spread: st.spread / long, taps: job.full ? 48 : 14, seed, bw: st.bw ? 1 : 0, off: [1, 2, 3, 4].map(i => hash(seed % 99991, i)) });
       // Scanner lens blur, about 8 um or two thirds of a full-size pixel. Preview pixels are bigger, so they get less; otherwise small frames lose their grain live.
