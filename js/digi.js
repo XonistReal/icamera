@@ -5,34 +5,48 @@
 var IC = globalThis.IC || (globalThis.IC = { engines: {}, looks: [] });
 (() => {
   const controls = [
-    { key: 'mp', label: 'Megapixels', min: .08, max: 6, step: .01, def: 2, help: 'How many photosites the sensor has. 0.3 is 640 by 480.' },
-    { key: 'soft', label: 'Lens softness', min: 0, max: 1, step: .01, def: .2, help: 'Blur of the small lens over the whole picture.' },
-    { key: 'corner', label: 'Soft corners', min: 0, max: 1, step: .01, def: .3, help: 'Extra blur growing toward the corners.' },
-    { key: 'haze', label: 'Lens haze', min: 0, max: 1, step: .01, def: .2, help: 'Light scattered inside the lens, glowing around bright things.' },
-    { key: 'fringe', label: 'Purple fringing', min: 0, max: 1, step: .01, def: .3, help: 'Violet and red light missing focus around bright edges, and colours splitting near the corners.' },
-    { key: 'vignette', label: 'Dark corners', min: 0, max: 1, step: .01, def: .25, help: 'Light lost toward the corners.' },
-    { key: 'distort', label: 'Barrel bend', min: 0, max: 1, step: .01, def: .15, help: 'Straight lines bowing outward.' },
-    { key: 'shake', label: 'Hand shake', min: 0, max: 1, step: .01, def: 0, help: 'Movement during a slow exposure.' },
-    { key: 'exposure', label: 'Exposure', min: -2, max: 2, step: .05, def: 0, help: 'Stops brighter or darker before the sensor clips.' },
-    { key: 'flash', label: 'Flash', min: 0, max: 1, step: .01, def: 0, help: 'On-camera flash. Distance is unknown, so it is a cool light strongest in the middle.' },
-    { key: 'mosaic', label: 'Colour filter', options: [['rgb', 'Red green blue'], ['cmyg', 'Cyan magenta yellow']], def: 'rgb', help: 'The filter over the photosites. The second type gathers more light but gives noisier, less certain colour.' },
-    { key: 'iso', label: 'ISO', min: 50, max: 3200, step: 10, def: 100, help: 'Sensor gain. More gain means fewer electrons per tone, so more noise.' },
-    { key: 'hot', label: 'Hot pixels', min: 0, max: 1, step: .01, def: .1, help: 'Leaky photosites that always glow.' },
-    { key: 'banding', label: 'Line noise', min: 0, max: 1, step: .01, def: .05, help: 'Uneven rows and columns from cheap readout.' },
-    { key: 'bloom', label: 'Blooming', min: 0, max: 1, step: .01, def: .2, help: 'Overfull photosites spilling charge up and down their column.' },
-    { key: 'smear', label: 'Light smear', min: 0, max: 1, step: .01, def: .1, help: 'Bright lights leaving a line down the whole picture during readout.' },
-    { key: 'awb', label: 'Auto white balance error', min: 0, max: 1, step: .01, def: .2, help: 'How strongly the camera wrongly pulls the average of the scene to grey.' },
-    { key: 'temp', label: 'White balance', min: -1, max: 1, step: .01, def: 0, help: 'Blue on the left, amber on the right.' },
-    { key: 'tint', label: 'Tint', min: -1, max: 1, step: .01, def: 0, help: 'Green on the left, magenta on the right.' },
-    { key: 'colour', label: 'Colour recipe', options: [['plain', 'Plain'], ['compact', 'Compact'], ['vivid', 'Vivid'], ['phone', 'Early phone'], ['toy', 'Toy']], def: 'compact', help: 'The fixed colour matrix inside the camera.' },
-    { key: 'contrast', label: 'Contrast', min: 0, max: 1, step: .01, def: .35, help: 'Steepness of the tone curve.' },
-    { key: 'sat', label: 'Saturation', min: 0, max: 2, step: .01, def: 1, help: 'Colour strength.' },
-    { key: 'nr', label: 'Noise reduction', min: 0, max: 1, step: .01, def: .35, help: 'Smooths colour noise into blotches and fine texture into paint.' },
-    { key: 'sharp', label: 'Sharpening', min: 0, max: 3, step: .05, def: .9, help: 'In-camera edge boost with bright and dark halos.' },
-    { key: 'jpeg', label: 'JPEG quality', min: 3, max: 98, step: 1, def: 75, help: 'Real 8 by 8 block compression. Low values show squares and ringing.' },
-    { key: 'stamp', label: 'Date stamp', options: [['off', 'Off'], ['on', 'On']], def: 'off', help: 'Today\'s date in the corner, written before compression.' },
-    { key: 'pixels', label: 'Enlarging', options: [['smooth', 'Smooth'], ['crisp', 'Square pixels']], def: 'smooth', help: 'How a small picture is blown up for the screen.' },
+    { group: 'Lens', key: 'soft', label: 'Lens softness', min: 0, max: 1, step: .01, def: .2, help: 'Blur of the small lens over the whole picture.' },
+    { group: 'Lens', key: 'corner', label: 'Soft corners', min: 0, max: 1, step: .01, def: .3, help: 'Extra blur growing toward the corners.' },
+    { group: 'Lens', key: 'haze', label: 'Lens haze', min: 0, max: 1, step: .01, def: .2, help: 'Light scattered inside the lens, glowing around bright things.' },
+    { group: 'Lens', key: 'fringe', label: 'Purple fringing', min: 0, max: 1, step: .01, def: .3, help: 'Violet and red light missing focus around bright edges, and colours splitting near the corners.' },
+    { group: 'Lens', key: 'vignette', label: 'Dark corners', min: 0, max: 1, step: .01, def: .25, help: 'Light lost toward the corners.' },
+    { group: 'Lens', key: 'distort', label: 'Barrel bend', min: 0, max: 1, step: .01, def: .15, help: 'Straight lines bowing outward.' },
+    { group: 'Shot', key: 'exposure', label: 'Exposure', min: -2, max: 2, step: .05, def: 0, help: 'Stops brighter or darker before the sensor clips.' },
+    { group: 'Shot', key: 'flash', label: 'Flash', min: 0, max: 1, step: .01, def: 0, help: 'On-camera flash. Distance is unknown, so it is a cool light strongest in the middle.' },
+    { group: 'Shot', key: 'shake', label: 'Hand shake', min: 0, max: 1, step: .01, def: 0, help: 'Movement during a slow exposure.' },
+    { group: 'Shot', key: 'comb', label: 'Interlace', min: 0, max: 1, step: .01, def: 0, help: 'Odd and even rows caught at different moments, as in a video camera, so movement leaves comb edges.' },
+    { group: 'Sensor', key: 'mp', label: 'Megapixels', min: .01, max: 6, step: .01, def: 2, help: 'How many photosites the sensor has. 0.3 is 640 by 480.' },
+    { group: 'Sensor', key: 'mosaic', label: 'Colour filter', options: [['rgb', 'Red green blue'], ['cmyg', 'Cyan magenta yellow']], def: 'rgb', help: 'The filter over the photosites. The second type gathers more light but gives noisier, less certain colour.' },
+    { group: 'Sensor', key: 'iso', label: 'ISO', min: 50, max: 3200, step: 10, def: 100, help: 'Sensor gain. More gain means fewer electrons per tone, so more noise.' },
+    { group: 'Sensor', key: 'hot', label: 'Hot pixels', min: 0, max: 1, step: .01, def: .1, help: 'Leaky photosites that always glow.' },
+    { group: 'Sensor', key: 'banding', label: 'Line noise', min: 0, max: 1, step: .01, def: .05, help: 'Uneven rows and columns from cheap readout.' },
+    { group: 'Sensor', key: 'bloom', label: 'Blooming', min: 0, max: 1, step: .01, def: .2, help: 'Overfull photosites spilling charge up and down their column.' },
+    { group: 'Sensor', key: 'smear', label: 'Light smear', min: 0, max: 1, step: .01, def: .1, help: 'Bright lights leaving a line down the whole picture during readout.' },
+    { group: 'Colour', key: 'awb', label: 'Auto white balance error', min: 0, max: 1, step: .01, def: .2, help: 'How strongly the camera wrongly pulls the average of the scene to grey.' },
+    { group: 'Colour', key: 'temp', label: 'White balance', min: -1, max: 1, step: .01, def: 0, help: 'Blue on the left, amber on the right.' },
+    { group: 'Colour', key: 'tint', label: 'Tint', min: -1, max: 1, step: .01, def: 0, help: 'Green on the left, magenta on the right.' },
+    { group: 'Colour', key: 'colour', label: 'Colour recipe', options: [['plain', 'Plain'], ['compact', 'Compact'], ['vivid', 'Vivid'], ['phone', 'Early phone'], ['toy', 'Toy']], def: 'compact', help: 'The fixed colour matrix inside the camera.' },
+    { group: 'Colour', key: 'contrast', label: 'Contrast', min: 0, max: 1, step: .01, def: .35, help: 'Steepness of the tone curve.' },
+    { group: 'Colour', key: 'sat', label: 'Saturation', min: 0, max: 2, step: .01, def: 1, help: 'Colour strength.' },
+    { group: 'Colour', key: 'effect', label: 'Effect menu', options: [['off', 'Off'], ['mono', 'Mono'], ['sepia', 'Sepia'], ['cool', 'Cool'], ['night', 'Night sight'], ['negative', 'Negative']], def: 'off', help: 'The effects such cameras offered: brightness is kept and the two colour signals are set to fixed values.' },
+    { group: 'Picture file', key: 'nr', label: 'Noise reduction', min: 0, max: 1, step: .01, def: .35, help: 'Smooths colour noise into blotches and fine texture into paint.' },
+    { group: 'Picture file', key: 'sharp', label: 'Sharpening', min: 0, max: 3, step: .05, def: .9, help: 'In-camera edge boost with bright and dark halos.' },
+    { group: 'Picture file', key: 'jpeg', label: 'JPEG quality', min: 3, max: 98, step: 1, def: 75, help: 'Real 8 by 8 block compression. Low values show squares and ringing.' },
+    { group: 'Picture file', key: 'levels', label: 'Tones per colour', min: 2, max: 256, step: 1, def: 256, help: 'How many steps each colour may have. Fewer steps are hidden with a pattern of dots.' },
+    { group: 'Picture file', key: 'pixels', label: 'Enlarging', options: [['smooth', 'Smooth'], ['crisp', 'Square pixels']], def: 'smooth', help: 'How a small picture is blown up for the screen.' },
+    { group: 'Picture file', key: 'stamp', label: 'Date stamp', options: [['off', 'Off'], ['on', 'On']], def: 'off', help: 'Today\'s date in the corner, written before compression.' },
   ];
+  const macros = [
+    { key: 'light', label: 'Light', less: 'Dark', more: 'Bright', params: { exposure: [-1.4, 1.15] } },
+    { key: 'contrast', label: 'Contrast', less: 'Flat', more: 'Punchy', params: { contrast: [0, .95], sharp: [0, 2.4] } },
+    { key: 'colour', label: 'Colour', less: 'Faded', more: 'Loud', params: { sat: [.15, 1.9] } },
+    { key: 'warmth', label: 'Warmth', less: 'Cool', more: 'Warm', params: { temp: [-.85, .8] } },
+    { key: 'dream', label: 'Dream', less: 'Crisp', more: 'Dreamy', params: { soft: [0, .85], corner: [0, 1], haze: [0, .95], bloom: [0, .6], fringe: [0, .6] } },
+    { key: 'noise', label: 'Noise', less: 'Clean', more: 'Noisy', params: { iso: [50, 1800], hot: [0, .6], banding: [0, .35], nr: [.7, .15] } },
+    { key: 'cheap', label: 'Cheapness', less: 'Better', more: 'Cheaper', params: { mp: [5, .12], jpeg: [95, 14], distort: [0, .5] } },
+  ];
+  // Effects menu: [colour kept, fixed blue-difference, fixed red-difference, negative].
+  const EFFECT = { off: [1, 0, 0, 0], mono: [0, 0, 0, 0], sepia: [0, -.085, .07, 0], cool: [0, .06, -.05, 0], night: [0, -.13, -.22, 0], negative: [1, 0, 0, 1] };
   // Matrices in linear light, rows sum to 1 so greys stay grey.
   const MATRIX = {
     plain: [1, 0, 0, 0, 1, 0, 0, 0, 1],
@@ -91,7 +105,11 @@ void main(){
   float fall=1./pow(1.+vig*.75*r2,2.);
   L*=fall;
   // Flash: the exposure drops for the ambient light, then the burst adds its own.
-  float beam=exp(-2.1*r2);L*=mix(1.,.3,flash)+flash*vec3(3.1,3.3,3.75)*beam;
+  float beam=exp(-2.1*r2);
+  if(flash>0.&&dot(shake,shake)>0.){                  // the burst is far shorter than the shake, so it freezes a second, sharp picture over the smear
+    vec3 z=vec3(0.);for(int i=0;i<6;i++)z+=light(texture(src,c+S16[i*2]*sg/A).rgb,1.);
+    L=L*mix(1.,.45,flash)+z/6.*ev*fall*flash*vec3(2.3,2.45,2.8)*beam;
+  }else L*=mix(1.,.3,flash)+flash*vec3(3.1,3.3,3.75)*beam;
   float v=dot(L*SENS,f);
   // Spilled charge has no colour of its own; it lands on every filter alike, so it turns slightly violet once
   // white balance lifts red and blue.
@@ -108,13 +126,14 @@ void main(){
 }`;
   // Bilinear demosaic (colour at sharp edges is a guess, hence the zipper), white balance, matrix, tone curve, date.
   const DEV = IC.GLSL + FILT + `
-uniform sampler2D raw,mean;uniform ivec2 size;uniform mat3 M;uniform vec3 wb;uniform float awb,contrast,sat,asp,black,dg[8];uniform int stamp;
+uniform sampler2D raw,mean;uniform ivec2 size;uniform mat3 M;uniform vec3 wb;uniform vec4 fx;uniform int comb;uniform float awb,contrast,sat,asp,black,dg[8];uniform int stamp;
 float bar(vec2 p,vec2 a,vec2 b){vec2 d=b-a;float t=clamp(dot(p-a,d)/dot(d,d),0.,1.);return length(p-a-d*t);}
 float digit(vec2 p,int m){float d=9.;vec2 a=vec2(.12,0.),b=vec2(.88,0.);
 if((m&1)>0)d=min(d,bar(p,vec2(.14,0.),vec2(.46,0.)));if((m&2)>0)d=min(d,bar(p,vec2(.55,.09),vec2(.55,.41)));if((m&4)>0)d=min(d,bar(p,vec2(.55,.59),vec2(.55,.91)));
 if((m&8)>0)d=min(d,bar(p,vec2(.14,1.),vec2(.46,1.)));if((m&16)>0)d=min(d,bar(p,vec2(.05,.59),vec2(.05,.91)));if((m&32)>0)d=min(d,bar(p,vec2(.05,.09),vec2(.05,.41)));if((m&64)>0)d=min(d,bar(p,vec2(.14,.5),vec2(.46,.5)));return d;}
 void main(){
   ivec2 p=ivec2(gl_FragCoord.xy);vec4 s=vec4(0.),n=vec4(0.);
+  if((p.y&1)==1)p.x=min(p.x+comb,size.x-2+(p.x&1)); // the second field was caught a moment later, after the camera had moved; whole pairs keep the filter pattern
   for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){ivec2 q=p+ivec2(x,y);q=abs(q);q=size-1-abs(size-1-q);
     float w=float((2-abs(x))*(2-abs(y))),v=texelFetch(raw,q,0).r;int k=site(q);if(cmyg==0&&k==3)k=0;
     s[k]+=w*v;n[k]+=w;}
@@ -130,6 +149,8 @@ void main(){
   c=min(c,1.);c=(c-black)/(1.-black);               // white balance happens before the clip, black level after
   c=M*c;c=mix(vec3(dot(c,vec3(.2126,.7152,.0722))),c,sat);
   c=toSrgb(c);vec3 e=c*c*(3.-2.*c);c=clamp(mix(c,e,contrast)*(1.+.07*contrast),0.,1.);
+  if(fx.w>.5)c=1.-c;
+  if(fx.x<.5){float y=dot(c,vec3(.299,.587,.114));c=clamp(vec3(y+1.402*fx.z,y-.344*fx.y-.714*fx.z,y+1.772*fx.y),0.,1.);} // YCbCr with both colour signals held still
   if(stamp==1){float h=.03*min(1.,asp);vec2 q=(uv-vec2(1.,1.))*vec2(asp,1.)/h+vec2(8.4,2.9);q.x+=(q.y-.5)*.12;
     if(q.x>-.5&&q.x<7.&&q.y>-.8&&q.y<1.8){float d=9.;int i=int(floor(q.x/.82));for(int j=i-1;j<=i+1;j++)if(j>=0&&j<8)d=min(d,digit(q-vec2(float(j)*.82,0.),int(dg[j])));
       float z=1./(h*float(size.y)),a=1.-smoothstep(.075-z*.3,.075+z*.7,d);c=mix(c+vec3(.5,.16,0.)*exp(-d*5.)*.45,vec3(1.,.62,.2),a);c=min(c,1.);}}
@@ -161,10 +182,11 @@ void main(){ivec2 p=ivec2(gl_FragCoord.xy);int y=p.y&7,b=p.y-y,u=p.x&7;float f[8
 float r=0.;for(int v=0;v<8;v++){float s=0.;for(int i=0;i<8;i++)s+=D[v*8+i]*f[i];float q=p.y<H?qy[v*8+u]:qc[v*8+u];r+=D[v*8+y]*q*floor(s/q+.5);}o=vec4(r,0.,0.,1.);}`;
   const ROWI = `uniform sampler2D t;uniform float D[64];
 void main(){ivec2 p=ivec2(gl_FragCoord.xy);int x=p.x&7,b=p.x-x;float s=0.;for(int u=0;u<8;u++)s+=D[u*8+x]*texelFetch(t,ivec2(b+u,p.y),0).r;o=vec4((s+128.)/255.,0.,0.,1.);}`;
-  const RGB = `uniform sampler2D t;uniform ivec2 size;
+  const RGB = `uniform sampler2D t;uniform ivec2 size;uniform float lv;
+float bay(ivec2 p){int a=(p.x^p.y)&1,b=p.y&1,c=((p.x^p.y)>>1)&1,d=(p.y>>1)&1;return (float(a*8+b*4+c*2+d)+.5)/16.;} // 4 by 4 dot pattern
 void main(){ivec2 p=ivec2(gl_FragCoord.xy);vec2 h=vec2(size/2),S=vec2(size)*vec2(1.,1.5),q=clamp((vec2(p)+.5)*.5,vec2(.5),h-.5);
 float y=texelFetch(t,p,0).r,b=texture(t,(q+vec2(0.,size.y))/S).r-.50196,r=texture(t,(q+vec2(h.x,size.y))/S).r-.50196;
-o=vec4(y+1.402*r,y-.344136*b-.714136*r,y+1.772*b,1.);}`;
+o=vec4(y+1.402*r,y-.344136*b-.714136*r,y+1.772*b,1.);if(lv<255.5)o.rgb=floor(clamp(o.rgb,0.,1.)*(lv-1.)+bay(p))/(lv-1.);}`;
   const UP = `uniform sampler2D t;uniform vec2 size,os;uniform int crisp;
 void main(){vec2 x=uv*size;
 if(crisp==1){vec2 k=max(os/size,vec2(1.)),i=floor(x-.5),f=x-.5-i;f=clamp((f-.5)*k+.5,0.,1.);o=vec4(texture(t,(i+.5+f)/size).rgb,1.);return;}
@@ -206,7 +228,7 @@ float n=w.x*w.y+w.x*(w0.y+w3.y)+w.y*(w0.x+w3.x);o=vec4(clamp(c/n,0.,1.),1.);}`;
         const now = new Date(), two = n => [SEG[n / 10 | 0], SEG[n % 10]], dg = [...two(now.getFullYear() % 100), 0, ...two(now.getMonth() + 1), 0, ...two(now.getDate())];
         const rgb = im('rgb', W, H);
         g.draw(DEV, rgb, { raw, mean, size, cmyg, M: MATRIX[P.colour] || MATRIX.compact, wb: [2 ** (P.temp * .55 + P.tint * .16), 2 ** (-P.tint * .22), 2 ** (-P.temp * .75 + P.tint * .16)],
-          awb: P.awb, contrast: P.contrast, sat: P.sat, asp, black: .003 + P.haze * .022, dg, stamp: P.stamp === 'on' ? 1 : 0 });
+          awb: P.awb, contrast: P.contrast, sat: P.sat, asp, black: .003 + P.haze * .022, dg, comb: Math.round(P.comb * .012 * W / 2) * 2, fx: EFFECT[P.effect] || EFFECT.off, stamp: P.stamp === 'on' ? 1 : 0 });
         drop('raw');
         const y1 = im('ycc', ...sheet), a = im('dctA', ...sheet, { float: true, nearest: true }), b = im('dctB', ...sheet, { float: true, nearest: true });
         g.draw(YCC, y1, { t: rgb, size, S10, nr: P.nr, sharp: P.sharp * (.35 + .65 * scale), rad: 1 + 6 * P.nr * scale });
@@ -215,7 +237,7 @@ float n=w.x*w.y+w.x*(w0.y+w3.y)+w.y*(w0.x+w3.x);o=vec4(clamp(c/n,0.,1.),1.);}`;
         drop('dctA');
         g.draw(ROWI, y1, { t: b, D: DCT });
         drop('dctB');
-        g.draw(RGB, rgb, { t: y1, size });
+        g.draw(RGB, rgb, { t: y1, size, lv: P.levels });
         const short = full ? Math.max(1440, Math.min(W, H)) : Math.min(job.w, job.h), ow = Math.round(asp < 1 ? short : short * asp), oh = Math.round(asp < 1 ? short / asp : short);
         const out = im('out', ow, oh);
         g.draw(UP, out, { t: rgb, size, os: [out.w, out.h], crisp: P.pixels === 'crisp' ? 1 : 0 });
@@ -223,7 +245,7 @@ float n=w.x*w.y+w.x*(w0.y+w3.y)+w.y*(w0.x+w3.x);o=vec4(clamp(c/n,0.,1.),1.);}`;
       },
     };
   }
-  IC.engines.digi = { controls, create };
+  IC.engines.digi = { controls, macros, create };
 
   const look = (id, name, blurb, params, aspect) => IC.looks.push(Object.assign({ id: 'digi-' + id, family: 'digi', name, blurb, params }, aspect ? { aspect } : {}));
   look('dusk', 'Dusk Compact', 'A hazy 2 megapixel pocket camera held up at the end of the day.', { mp: 2, soft: .48, corner: .8, haze: .78, fringe: .45, vignette: .42, exposure: .12, iso: 200, bloom: .3, smear: .06, awb: .15, temp: -.1, tint: .3, colour: 'compact', contrast: .4, sat: 1.12, nr: .5, sharp: .6, jpeg: 78 });
@@ -245,4 +267,19 @@ float n=w.x*w.y+w.x*(w0.y+w3.y)+w.y*(w0.x+w3.x);o=vec4(clamp(c/n,0.,1.),1.);}`;
   look('birthday', 'Birthday Table', 'Warm lamps, a little flash and the date in the corner.', { mp: 2, soft: .22, corner: .4, haze: .3, fringe: .3, vignette: .4, exposure: 0, flash: 0.3, iso: 320, bloom: .25, awb: .05, temp: 0.55, tint: .03, colour: 'compact', contrast: .42, sat: 1.05, nr: .5, sharp: 1.1, jpeg: 76, stamp: 'on' });
   look('whiteout', 'White Summer', 'Sun in a cheap lens, highlights gone and shadows glowing.', { mp: 1.3, soft: .3, corner: .5, haze: 0.92, fringe: .55, vignette: .15, exposure: 0.85, iso: 64, bloom: .5, smear: .12, awb: .2, temp: .08, tint: .1, colour: 'compact', contrast: 0.22, sat: 0.8, nr: .3, sharp: .7, jpeg: 78 });
   look('attachment', 'Sent Too Often', 'Squeezed for email until the blocks showed.', { mp: .48, soft: .2, corner: .3, haze: .2, fringe: .3, vignette: .25, iso: 160, awb: .2, colour: 'compact', contrast: .5, sat: 1.15, nr: .4, sharp: 1.8, jpeg: 9 });
+  // More cameras and more menu settings.
+  look('clamshell', 'Pink Clamshell', 'A folding phone that smoothed every face and turned the room to rose.', { mp: 1.2, soft: .4, corner: .3, haze: .5, fringe: .15, vignette: .1, exposure: .4, iso: 200, banding: .15, bloom: .1, smear: 0, awb: .1, temp: .04, tint: .62, colour: 'phone', contrast: .3, sat: 1.15, nr: .95, sharp: 1.2, jpeg: 62 });
+  look('camcorder', 'Camcorder Still', 'The photo button on a video camera: two half pictures, not quite in step.', { mp: .35, soft: .2, corner: .2, haze: .22, fringe: .2, vignette: .1, exposure: .1, comb: .55, mosaic: 'cmyg', iso: 160, banding: .1, bloom: .5, smear: .55, awb: .25, temp: -.22, tint: -.12, colour: 'compact', contrast: .25, sat: .9, nr: .3, sharp: 2.6, jpeg: 70 }, '4:3');
+  look('window', 'Window Seat', 'Flat grey daylight through a smudged pane and a smudged lens.', { mp: 3.2, soft: .3, corner: .45, haze: 1, fringe: .2, vignette: .25, exposure: -.05, iso: 100, bloom: .1, smear: 0, awb: .5, temp: -.24, tint: -.3, colour: 'plain', contrast: 0, sat: .62, nr: .3, sharp: .4, jpeg: 88 });
+  look('afterlight', 'After Sunset', 'Ten minutes after the sun went: indigo air and restless grain.', { mp: 2, soft: .2, corner: .4, haze: .4, fringe: .4, vignette: .5, exposure: -.5, iso: 2400, hot: .5, banding: .1, bloom: .3, awb: 0, temp: -.7, tint: .3, colour: 'vivid', contrast: .5, sat: 1.35, nr: .1, sharp: .8, jpeg: 80 });
+  look('flowermode', 'Flower Mode', 'The little tulip icon: a sharp middle, melted edges, petals turned up.', { mp: 3, soft: 0, corner: 1, haze: .2, fringe: .7, vignette: .35, distort: .5, exposure: .1, iso: 80, bloom: .1, awb: 0, temp: .05, tint: .4, colour: 'vivid', contrast: .35, sat: 1.45, nr: .3, sharp: 1.4, jpeg: 84 });
+  look('sepiamode', 'Sepia Setting', 'Third item in the effects menu, used once on holiday.', { mp: 2, soft: .25, corner: .4, haze: .35, fringe: .2, vignette: .3, exposure: .1, iso: 160, awb: .1, contrast: .45, nr: .4, sharp: 1.3, jpeg: 66, effect: 'sepia' });
+  look('nightflash', 'Slow Sync Night', 'The flash freezes a face while the lamps go on moving.', { mp: 3, soft: .15, corner: .3, haze: .3, fringe: .4, vignette: .4, shake: 1, exposure: -.1, flash: .26, iso: 400, hot: .3, bloom: .4, smear: .2, awb: 0, temp: .3, tint: .05, colour: 'compact', contrast: .55, sat: 1.2, nr: .5, sharp: 1, jpeg: 78 });
+  look('overcooked', 'Super Vivid', 'Every enhancement switched on at once.', { mp: 4, soft: 0, corner: .2, haze: 0, fringe: .4, vignette: .25, exposure: .1, iso: 100, bloom: .1, awb: 0, temp: .1, tint: .05, colour: 'vivid', contrast: 1, sat: 1.95, nr: .8, sharp: 3, jpeg: 58 });
+  look('greytoy', 'Four Greys', 'A toy camera with four shades and a pattern of dots.', { mp: .02, soft: .2, corner: .2, haze: .1, fringe: 0, vignette: .3, distort: .4, exposure: .2, iso: 200, hot: 0, banding: .3, bloom: 0, smear: 0, awb: 0, contrast: .8, nr: 0, sharp: 3, jpeg: 98, effect: 'mono', levels: 4, pixels: 'crisp' });
+  look('webalbum', 'Early Web Album', 'Two hundred and sixteen safe colours, dotted to look like more.', { mp: .16, soft: .15, corner: .2, haze: .1, fringe: .2, vignette: .1, exposure: .2, iso: 100, awb: .2, temp: 0, colour: 'compact', contrast: .5, sat: 1.35, nr: .3, sharp: 1.6, jpeg: 90, levels: 6, pixels: 'crisp' }, '4:3');
+  look('cereal', 'Cereal Box Camera', 'Free with twelve tokens: no focus, few colours, lots of heart.', { mp: .08, soft: .75, corner: 1, haze: .8, fringe: .4, vignette: .55, distort: .8, exposure: .1, iso: 260, banding: .4, bloom: 0, smear: 0, awb: .2, temp: -.3, tint: .5, colour: 'toy', contrast: .3, sat: 1.05, nr: .3, sharp: .3, jpeg: 44 });
+  look('striplight', 'Strip Light', 'Fluorescent tubes, a tired sensor and nobody checking the colour.', { mp: 1.3, soft: .15, corner: .3, haze: .12, fringe: .3, vignette: .3, exposure: -.1, mosaic: 'cmyg', iso: 640, hot: .2, banding: .6, bloom: .2, smear: .3, awb: 0, temp: -.06, tint: -.95, colour: 'compact', contrast: .6, sat: .85, nr: .4, sharp: 1.9, jpeg: 60 });
+  look('sunset', 'Sunset Setting', 'The palm tree icon, which made every evening look like the brochure.', { mp: 4, soft: .15, corner: .4, haze: .5, fringe: .3, vignette: .4, exposure: -.2, iso: 100, bloom: .3, smear: .05, awb: 0, temp: .75, tint: .45, colour: 'vivid', contrast: .5, sat: 1.25, nr: .3, sharp: .9, jpeg: 84 });
+  look('nightsight', 'Night Sight', 'Two small lamps nobody can see and a picture made of green.', { mp: .35, soft: .3, corner: .5, haze: .55, fringe: 0, vignette: .7, exposure: -.2, flash: .45, iso: 2200, hot: .4, banding: .5, bloom: .5, smear: .4, awb: 0, contrast: .4, nr: .2, sharp: 2, jpeg: 70, effect: 'night' }, '4:3');
 })();

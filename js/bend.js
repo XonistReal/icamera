@@ -61,7 +61,16 @@ var IC = globalThis.IC || (globalThis.IC = { engines: {}, looks: [] });
     if (rng() < .5) p.hue = r(-180, 180, 1); if (rng() < .3) p.sat = r(0, 1.6, .05); if (rng() < .4) p.gain = r(-.5, 1.2, .1); if (rng() < .3) p.black = r(.05, .3); if (p.wires.some(w => w.op === 'invert' && w.b > 8)) p.black = r(.2, .4); if (rng() < .12) p.tone = pick(['negative', 'fold']);
     return p;
   }
-  IC.engines.bend = { controls, wireOps, random, workerURL: 'js/bend-worker.js' };
+  const macros = [
+    { key: 'light', label: 'Light', less: 'Dark', more: 'Bright', params: { gain: [-1.1, 1.3] } },
+    { key: 'colour', label: 'Colour', less: 'Grey', more: 'Loud', params: { sat: [0, 2.1] } },
+    { key: 'palette', label: 'Palette', less: 'Turn back', more: 'Turn on', params: { hue: [-120, 120] } },
+    { key: 'melt', label: 'Melt', less: 'Solid', more: 'Running', params: { row: [0, .5], pix: [0, .4], smear: [0, .3] } },
+    { key: 'tear', label: 'Tear', less: 'Steady', more: 'Torn', params: { sync: [0, .28], hum: [0, .4], clamp: [0, .12], skew: [0, .15] } },
+    { key: 'edge', label: 'Ghosts', less: 'Clean', more: 'Haunted', params: { echo: [0, .7], edge: [0, .35] } },
+    { key: 'chaos', label: 'Chaos', less: 'Tame', more: 'Wild', params: { burst: [0, .45], stale: [0, .3], heat: [0, .3], sag: [0, .2] } },
+  ];
+  IC.engines.bend = { controls, macros, wireOps, random, workerURL: 'js/bend-worker.js' };
   const L = (id, name, blurb, w, params, aspect) => IC.looks.push({ id: 'bend-' + id, family: 'bend', name, blurb, params: { wires: wires(w), ...params }, ...(aspect && { aspect }) });
 
   // Bends in the data wires
@@ -103,4 +112,23 @@ var IC = globalThis.IC || (globalThis.IC = { engines: {}, looks: [] });
   // Gamma table
   L('solar', 'Solar Plate', 'Bright and dark trade places at the middle.', '', { tone: 'fold', sat: 1.6 });
   L('dark-slide', 'Dark Slide', 'A cold negative with ink black light.', 's7-9', { tone: 'negative', sat: .7, gain: .3 });
+  // Softer palettes
+  L('lemon-lilac', 'Lemon and Lilac', 'Blue folds back on itself: butter skies, lilac shadows.', '', { tone: 'fold', tonech: 'blue', sat: .6, gain: .4, hue: -10 });
+  L('jade', 'Copper and Jade', 'Red folds instead, so warm things cool and shadows rust.', '', { tone: 'fold', tonech: 'red', sat: .7, gain: .1, edge: .1 });
+  L('rose-quartz', 'Rose Quartz', 'One gentle jumper: dusty pinks, soft edges, faint contours.', 'j9-8', { pix: .5, sat: .6, hue: -15, gain: .2 });
+  L('soft-rain', 'Soft Rain', 'Pale blue light running down a window.', '', { row: .22, hue: -150, sat: .6, gain: .2 });
+  L('peach-drift', 'Peach Drift', 'Pixels leave a little of themselves behind and the scene drifts right.', '', { pix: .9, hue: 25, sat: .8, gain: .1, echo: .25 });
+  L('hydrangea', 'Hydrangea', 'Highlights wrap round once into mauve and periwinkle.', '', { over: 1, gain: .8, sat: .5, hue: -70 });
+  L('ultraviolet', 'Ultraviolet', 'A sticking reset gate and a colour clock turned to violet.', '', { reset: .55, hue: -60, sat: 1.3, black: .05 });
+  L('amber', 'Amber Monitor', 'Every colour lands on one warm channel, with a tired hum.', '', { phase: 2, hue: 78, clamp: .12, hum: .25, edge: .2 });
+  // Print and paper
+  L('litho', 'Litho Stone', 'Brightness folded twice, leaving silver outlines and terracotta.', '', { tone: 'fold2', sat: .3 });
+  L('paperback', 'Paperback Cover', 'A few flat inks on cheap paper.', 's8-9', { sat: .75, gain: .3, edge: .15 });
+  L('woodcut', 'Woodcut', 'Three wires tied together carve the scene into ink and paper.', 's9-10 s10-11', { sat: .1, gain: 1.2, black: .05, clamp: .1 });
+  L('bubblegum', 'Bubblegum', 'The top wire hangs loose and highlights pop pink.', 'c11', { gain: .5, black: .08, sat: .8, hue: -10 });
+  // Woven and folded
+  L('loom', 'Loom', 'A flip-flop threads the picture into coloured yarn.', 'd9-10', { sat: .5, gain: .3 });
+  L('sunset-weave', 'Sunset Weave', 'The same trick on the biggest wire: orange, magenta and gold stripes.', 'd10-11', { sat: 1, black: .12, hue: 10 });
+  L('folded-paper', 'Folded Paper', 'Rows and columns both count backwards, like an ink blot.', '', { memop: 'mirror', memx: 2, memy: 1, hue: -150, sat: .6 });
+  L('low-tide', 'Low Tide', 'Bright light drains the line behind it, leaving sea green on black.', '', { sag: .7, row: .1, hue: 160, sat: .9, gain: .7 });
 }

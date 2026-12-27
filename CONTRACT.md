@@ -12,11 +12,29 @@ Plain browser scripts, no build step, no dependencies. Everything hangs off the 
   - Grain/noise scale follows physical size, so preview and full photo match in character.
 - `bend` is sequential, so it runs in `js/bend-worker.js`. Message in: `{full,buf,w,h,p,seed,frame}`. Out: `{full,buf,w,h}` with `buf` transferred; `{type:'progress',v}` during full; `{type:'error',full,msg}`.
 
+## The analog signal (`tape` and `vbend`)
+The tape engine works on a video waveform, not on a filtered picture. Sample along each line at four times the colour carrier (14.318 MHz; about 758 samples on a full-width 4:3 line, scaled to the raster in use).
+- `IC.engines.tape.create(g)` returns `render(job)`, `reset()` and also:
+  - `render({...job, signal:true})`: same picture at raster size with no enlargement, for feeding another device.
+  - `deck(image, job)`: records and plays back an sRGB raster image `{tex,w,h}` through the tape part only (no lens, sensor or camera), returning an sRGB raster image. Must not touch the live history of `render`.
+- `IC.engines.tape.formats`: `[{key,label,...published figures}]`, the source of truth for carrier and bandwidth figures.
+- `vbend` is analog circuit bending: a picture source (camera, optionally already on tape) goes in as a full composite line WITH sync pulse, blanking and colour burst, through a bent processor, into a monitor that has to find sync and lock colour from that damaged signal, optionally re-recorded with `deck`. Family id `vbend`, file `js/vbend.js`, look ids `vbend-*`, params `{wires:[{a,b,amt}], ...numbers}`.
+- `IC.engines.vbend.board = {outs:[{key,label,help}], ins:[{key,label,help}]}`: named circuit points. A wire joins an out to an in; `amt` is -1..1 (negative is inverted). Up to 8 wires. Also `random(rng)` and `wireColor(wire)`.
+- The interface shows `bend` and `vbend` together under Bent, as a Digital board and an Analog board.
+
+## Macros: the simple knobs of the look maker
+Every engine has `macros: [{key,label,less,more,params:{paramKey:[atLess,atMore],...}}]`, five to seven of them, plain words (for example Glow, Softness, Wear, Colour, Warmth, Chaos). `less` and `more` are one or two word end labels. A macro position t runs -1..1, 0 meaning untouched: each numeric param moves from the starting look's value toward `atMore` for t>0 or `atLess` for t<0, in proportion. Only numeric controls. Any combination must still give a usable picture.
+
 ## Looks
 Each engine file pushes to `IC.looks`: `{id, family, name, blurb, params, aspect?}`. `id` is unique and stable, `blurb` is one short plain sentence, `aspect` like `'3:4'` (default) or `'4:3'`. Names are descriptive, never a real product or brand name.
 
 ## Pipeline (`js/pipeline.js`)
 `const p = IC.Pipeline(canvas)`; `p.setLook(look)`; `p.frame(video,{mirror,raw})` every animation frame; `await p.shoot(source,{mirror,look,tick})` gives a canvas; `p.onerror`; `p.stats.fps`.
+
+## Saved and shared looks
+- Settings live in `localStorage.icamera2`: `mine` holds the owner's looks `{id:'my-*',family,name,params,...}`, `tweaks` holds changed settings by look id. Changing a control's key or meaning breaks looks people have saved, so add new controls with a `def` that changes nothing.
+- A shared look is `#look=1~family~from~aspect~key:value,...~wires~name`. `tidy` and `goodWires` in `js/ui.js` let only known settings through, inside their limits, for links and for saved data alike.
+- Small pictures (Breed, Mix, the looks drawer) use `shoot` on the viewfinder's own canvas, so they wait for photos and recording.
 
 ## Speed rules
 The first version ran at 10 frames a second or less on a real phone. Do not bring these back:

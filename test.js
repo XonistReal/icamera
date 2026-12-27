@@ -33,4 +33,18 @@ const run = (p, n) => { const s = newState(), o = bend(scene(), W, H, p, { seed:
 for (const l of looks) { valid(l.params, l.id); assert(l.blurb && l.name); assert(run(l.params, l.id) > 60, l.id + ' is blank'); }
 for (const c of E.controls) for (const v of c.options ? c.options.map(o => o[0]) : [c.min, c.max]) run({ [c.key]: v, memx: 2, memy: 3 }, c.key + '=' + v);
 let r = 1; for (let i = 0; i < 200; i++) { const p = E.random(() => (r = (r * 16807) % 2147483647) / 2147483647); valid(p, 'random'); if (i < 40) run(p, 'random ' + JSON.stringify(p)); }
-console.log(`ok, ${looks.length} bend looks`);
+// Knobs, simple knobs and looks of all engines agree with each other.
+for (const f of ['film', 'tape', 'vbend', 'digi']) require(`./js/${f}.js`); assert.equal(new Set(IC.looks.map(l => l.id)).size, IC.looks.length, 'unique ids'); assert.equal(new Set(IC.looks.map(l => l.name)).size, IC.looks.length, 'unique names');
+for (const f of ['film', 'tape', 'vbend', 'digi', 'bend']) {
+  const { controls, macros } = IC.engines[f], ctl = Object.fromEntries(controls.map(c => [c.key, c])), order = controls.map(c => c.group);
+  assert(controls.every(c => c.group && c.label && c.help), f + ' groups'); assert.equal(order.filter((g, i) => g !== order[i - 1]).length, new Set(order).size, f + ' groups sit together');
+  assert(macros.length >= 5 && macros.length <= 7, f + ' macro count');
+  for (const m of macros) { assert(m.key && m.label && m.less && m.more, f); for (const k in m.params) { const c = ctl[k], [a, b] = m.params[k]; assert(c && !c.options && a !== b, `${f} ${m.key}: ${k}`); for (const v of [a, b]) assert(v >= c.min && v <= c.max, `${f} ${m.key}: ${k}=${v}`); } }
+  for (const l of IC.looks) if (l.family === f) for (const k in l.params) { if (k === 'wires') continue; const c = ctl[k], v = l.params[k]; assert(c && (c.options ? c.options.some(o => o[0] === v) : v >= c.min && v <= c.max), `${l.id}: ${k}=${v}`); }
+}
+{ const { outs, ins } = IC.engines.vbend.board, o = new Set(outs.map(p => p.key)), i = new Set(ins.map(p => p.key)), ok = (p, n) => { assert(p.wires.length <= 8, n); for (const x of p.wires) assert(o.has(x.a) && i.has(x.b) && Math.abs(x.amt) <= 1 && x.amt, n + ' wire'); };
+  for (const l of IC.looks) if (l.family === 'vbend') ok(l.params, l.id); for (let n = 0; n < 200; n++) ok(IC.engines.vbend.random(() => (r = (r * 16807) % 2147483647) / 2147483647), 'random analog board'); }
+// Simple knobs at both ends, one at a time and together, still leave a picture on every bend look.
+const turn = (l, t) => { const p = { ...l.params }; for (const m of E.macros) for (const k in m.params) { const v = t(m), a = p[k] ?? DEF[k]; if (v) p[k] = a + (m.params[k][v > 0 ? 1 : 0] - a) * Math.abs(v); } return p; };
+for (const l of looks) { run(turn(l, () => 1), l.id + ' all more'); run(turn(l, () => -1), l.id + ' all less'); }
+console.log(`ok, ${looks.length} bend looks, ${IC.looks.length} in all`);

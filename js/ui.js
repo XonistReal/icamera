@@ -3,7 +3,9 @@
 {
 const $ = i => document.getElementById(i), body = $('cam'), reduced = matchMedia('(prefers-reduced-motion:reduce)');
 const KINDS = [['film', 'Film', 0, 0, -45], ['tape', 'Tape', 1, 0, 45], ['digi', 'Digital', 1, 1, 135], ['bend', 'Bent', 0, 1, 225]];
-const kindName = f => (KINDS.find(k => k[0] === f) || [0, f])[1], clamp = (v, a, b) => Math.min(b, Math.max(a, v)), wait = ms => new Promise(r => setTimeout(r, ms));
+// Bent has two boards behind one dial position: bend (digital) and vbend (analog video).
+const bentFam = f => f === 'bend' || f === 'vbend', dialOf = f => f === 'vbend' ? 'bend' : f, boards = () => looksIn('bend').length && looksIn('vbend').length;
+const kindName = f => (KINDS.find(k => k[0] === dialOf(f)) || [0, f])[1] + (bentFam(f) && boards() ? f === 'bend' ? ' digital' : ' analog' : ''), clamp = (v, a, b) => Math.min(b, Math.max(a, v)), wait = ms => new Promise(r => setTimeout(r, ms));
 const NS = 'http://www.w3.org/2000/svg', svg = (t, a = {}) => { const e = document.createElementNS(NS, t); for (const k in a) e.setAttribute(k, a[k]); return e; };
 const icon = n => { const s = svg('svg', { 'aria-hidden': 'true' }), u = svg('use', { href: '#i-' + n }); s.append(u); return s; };
 // h('button.key', {onclick, 'aria-label'}, ...children). Text is always added as text.
@@ -20,24 +22,39 @@ const buzz = n => { try { navigator.vibrate && navigator.vibrate(n); } catch {} 
 const Cam = IC.Camera, land = matchMedia('(orientation:landscape)');
 
 // ---------- settings ----------
-const S = { kind: 'film', look: {}, tweaks: {}, mine: [], fav: [], video: false, after: false, sound: true, mic: true, date: false, shape: 'auto', timer: 0, facing: 'environment', big: false, rate: false };
+const S = { kind: 'film', look: {}, tweaks: {}, mine: [], fav: [], video: false, after: false, sound: true, mic: true, date: false, shape: 'auto', timer: 0, facing: 'environment', big: false, rate: false, board: 'bend' };
 try { const o = JSON.parse(localStorage.getItem('icamera2')); if (o && typeof o === 'object') for (const k in S) if (o[k] != null && typeof o[k] === typeof S[k] && Array.isArray(o[k]) === Array.isArray(S[k])) S[k] = o[k]; } catch {}
 // Saved settings may be old or damaged: keep only what still makes sense.
-const plain = o => !!o && typeof o === 'object' && !Array.isArray(o), text = t => typeof t === 'string' && t !== '';
-S.mine = S.mine.filter(l => plain(l) && text(l.id) && l.id.startsWith('my-') && text(l.name) && text(l.family) && plain(l.params)); S.fav = S.fav.filter(text);
+const plain = o => !!o && typeof o === 'object' && !Array.isArray(o), text = t => typeof t === 'string' && t !== '', FAMS = ['film', 'tape', 'digi', 'bend', 'vbend'];
+S.mine = S.mine.filter(l => plain(l) && text(l.id) && l.id.startsWith('my-') && text(l.name) && FAMS.includes(l.family) && plain(l.params)); S.fav = S.fav.filter(text);
 for (const k in S.tweaks) if (!plain(S.tweaks[k])) delete S.tweaks[k];
+delete S.tweaks.guest;
 if (!['auto', '3:4', '4:3', '1:1', '9:16'].includes(S.shape)) S.shape = 'auto'; if (![0, 3, 10].includes(S.timer)) S.timer = 0; if (S.facing !== 'user') S.facing = 'environment';
- if (!KINDS.some(k => k[0] === S.kind)) S.kind = 'film';
+if (!KINDS.some(k => k[0] === dialOf(S.kind))) S.kind = 'film'; if (S.board !== 'vbend') S.board = 'bend';
 let saveT = 0; const keep = () => { clearTimeout(saveT); saveT = setTimeout(flush, 250); }, flush = () => { try { localStorage.setItem('icamera2', JSON.stringify(S)); } catch {} };
 addEventListener('pagehide', flush);
 if (IC.Sound) IC.Sound.enabled = S.sound; if (Cam) Cam.hiRes = S.big;
+// Only settings an engine knows, inside its limits. A damaged saved look would otherwise stop the picture.
+const goodWires = (f, list) => { const E = IC.engines[f], out = [], pin = n => Number.isInteger(n) && n >= 0 && n < 12, B = E.board || { outs: [], ins: [] };
+  for (const w of Array.isArray(list) ? list : []) { if (!plain(w)) continue; if (f === 'bend') { if ((E.wireOps || []).some(o => o.key === w.op) && pin(w.a) && pin(w.b)) out.push({ op: w.op, a: w.a, b: w.b }); } else if (B.outs.some(o => o.key === w.a) && B.ins.some(o => o.key === w.b) && Number.isFinite(w.amt) && !out.some(x => x.a === w.a && x.b === w.b)) out.push({ a: w.a, b: w.b, amt: clamp(w.amt, -1, 1) }); }
+  return out.slice(0, f === 'bend' ? 12 : 8); };
+function tidy(f, p) { const o = {}; for (const c of controlsOf(f)) { const v = p[c.key]; if (c.options ? c.options.some(x => x[0] === v) : Number.isFinite(v)) o[c.key] = c.options ? v : clamp(v, c.min, c.max); } if (bentFam(f) && p.wires !== undefined) o.wires = goodWires(f, p.wires); return o; }
 
 const allLooks = () => [...IC.looks.filter(l => IC.engines[l.family]), ...S.mine.filter(l => IC.engines[l.family])];
 const looksIn = f => allLooks().filter(l => l.family === f);
-const base = () => { const l = looksIn(S.kind); return l.find(x => x.id === S.look[S.kind]) || l[0]; };
+let guest = null; // a look opened from a link, tried out before it is kept
+const base = () => { if (guest && guest.family === S.kind) return guest; const l = looksIn(S.kind); return l.find(x => x.id === S.look[S.kind]) || l[0]; };
 const controlsOf = f => (IC.engines[f] && IC.engines[f].controls) || [];
 const tweaked = l => !!(l && S.tweaks[l.id] && Object.keys(S.tweaks[l.id]).length);
-const tuned = l => ({ ...l, params: { ...l.params, ...(S.tweaks[l.id] || {}) } });
+const tuned = l => ({ ...l, params: { ...l.params, ...(S.tweaks[l.id] || {}) } }), isMine = l => l.id.startsWith('my-');
+for (const l of S.mine) if (IC.engines[l.family]) l.params = tidy(l.family, l.params);
+for (const l of allLooks()) if (S.tweaks[l.id]) { S.tweaks[l.id] = tidy(l.family, S.tweaks[l.id]); if (!tweaked(l)) delete S.tweaks[l.id]; }
+const defOf = (f, k) => k === 'wires' ? [] : (controlsOf(f).find(c => c.key === k) || {}).def;
+// Every setting of a look written out, including the ones it leaves at their normal value.
+const fullOf = l => { const o = {}; for (const c of controlsOf(l.family)) o[c.key] = c.def; if (bentFam(l.family)) o.wires = []; return structuredClone({ ...o, ...tuned(l).params }); };
+// Turn the current look into these settings; only the differences are remembered.
+function putParams(p) { const l = base(), t = {}; for (const k of new Set([...Object.keys(p), ...Object.keys(l.params)])) { const v = p[k] === undefined ? defOf(l.family, k) : p[k], was = l.params[k] === undefined ? defOf(l.family, k) : l.params[k]; if (v !== undefined && JSON.stringify(v) !== JSON.stringify(was)) t[k] = structuredClone(v); } if (Object.keys(t).length) S.tweaks[l.id] = t; else delete S.tweaks[l.id]; keep(); apply(); }
+const snap = (c, v) => clamp(+(Math.round((v - c.min) / c.step) * c.step + c.min).toFixed(4), c.min, c.max);
 // A tall shape turns wide when the picture itself is wide.
 function shapeFor(l, w, ht) { let a = S.shape === 'auto' ? l.aspect || '3:4' : S.shape; const [x, y] = a.split(':').map(Number); if (w > ht && x < y) a = `${y}:${x}`; return a; }
 
@@ -78,7 +95,7 @@ function segText(cv, text, { color = '#331500', ghost = 'rgba(70,25,0,.045)', ma
   const dpr = Math.min(3, devicePixelRatio || 1), W = cv.clientWidth || cv.width / dpr, H = cv.clientHeight || cv.height / dpr; if (!W || !H) return;
   const pw = Math.round(W * dpr), ph = Math.round(H * dpr); if (cv.width !== pw || cv.height !== ph) { cv.width = pw; cv.height = ph; }
   const x = cv.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, W, H); const cells = [];
-  for (const c of String(text).toUpperCase()) { if ((c === '.' || c === ':') && cells.length) cells[cells.length - 1][1] = c; else cells.push([c === ',' ? ' ' : c, '']); }
+  for (const c of String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\u2018\u2019]/g, "'").replace(/[\u2013\u2014_]/g, '-').toUpperCase()) { if ((c === '.' || c === ':') && cells.length) cells[cells.length - 1][1] = c; else cells.push([c === ',' ? ' ' : c, '']); }
   const fit = Math.max(1, Math.floor((W - pad * 2) / maxW)), n = Math.max(cells.length, digits ? cells.length : fit), cw = Math.min(maxW, (W - pad * 2) / n), t = clamp(cw * .145, 1, 9), w = cw * (digits ? .58 : .66), ht = Math.min(H - t - 2, w * 2.15), y = (H - ht) / 2, sl = -.09;
   const x0 = align === 'right' ? W - pad - cw * n : align === 'center' ? (W - cw * n) / 2 : pad, all = digits ? 'abcdefgG' : 'abcdefgGhijklm'; while (cells.length < n) align === 'right' ? cells.unshift([' ', '']) : cells.push([' ', '']);
   x.transform(1, 0, sl, 1, -sl * H * .5, 0);
@@ -101,8 +118,8 @@ let lcdMsg = '', lcdT = 0; const lcdC = $('lcd-c');
 function lcdSay(t, ms = 1100) { lcdMsg = t; clearTimeout(lcdT); if (ms) lcdT = setTimeout(() => { lcdMsg = ''; paintLcd(); }, ms); paintLcd(); }
 function paintLcd() {
   const list = looksIn(S.kind), b = base(), i = list.indexOf(b), dim = power === 'off'; $('lcd').classList.toggle('dim', dim);
-  $('lcd-l').textContent = `${kindName(S.kind)} ${i + 1}/${list.length}`; const r = $('lcd-r'); r.replaceChildren(...[tweaked(b) && 'Adjusted', S.date && 'Date', S.after && !S.video && 'After', !S.sound && 'Mute'].filter(Boolean).slice(0, 3).map(t => h('span', null, t)));
-  segText(lcdC, lcdMsg || b.name, { maxW: 15.5 }); $('lcd').setAttribute('aria-label', `${kindName(S.kind)}, ${b.name}. See all looks`);
+  $('lcd-l').textContent = i < 0 ? `${kindName(S.kind)}, shared look` : `${kindName(S.kind)} ${i + 1}/${list.length}`; body.classList.toggle('guest', b === guest); $('guest').hidden = b !== guest; const r = $('lcd-r'); r.replaceChildren(...[tweaked(b) && 'Adjusted', S.date && 'Date', S.after && !S.video && 'After', !S.sound && 'Mute'].filter(Boolean).slice(0, 3).map(t => h('span', null, t)));
+  segText(lcdC, lcdMsg || (/[a-z0-9]/i.test(b.name.normalize('NFD')) ? b.name : b === guest ? 'Shared look' : `My look ${i + 1}`), { maxW: 15.5 }); $('lcd').setAttribute('aria-label', `${kindName(S.kind)}, ${b.name}. See all looks`);
   const w = $('wheel'); w.setAttribute('aria-valuemin', 1); w.setAttribute('aria-valuemax', list.length); w.setAttribute('aria-valuenow', i + 1); w.setAttribute('aria-valuetext', b.name);
 }
 function paintOsd() { $('osd-timer').textContent = S.timer ? `Timer ${S.timer}` : ''; $('osd-timer').hidden = !S.timer; const p = $('osd-shape'); p.textContent = S.shape; p.hidden = S.shape === 'auto'; $('osd-rate').hidden = !S.rate; $('osd').hidden = power === 'off'; }
@@ -114,7 +131,7 @@ function loop() {
   const busy = pipe.busy(); view.classList.toggle('under', live && busy && !review); // plain picture while a slow look is still working
   if (busy) return; tick++; if (S.rate && tick % 20 === 0) $('osd-rate').textContent = live && !review ? `${pipe.stats.fps} fps` : '';
   try {
-    if (review) { if (shotImg.hidden && !freezeOn && (review.dirty || tick % 5 === 0)) { pipe.frame(review.small, {}); review.dirty = false; } }
+    if (review) { if (shotImg.hidden && (!freezeOn || covering) && (review.dirty || tick % 5 === 0)) { pipe.frame(review.small, {}); review.dirty = false; } }
     else if (live && Cam.video.videoWidth) pipe.frame(Cam.video, { mirror: Cam.mirror, raw: S.after && !S.video });
   } catch (e) { fault(e); }
 }
@@ -248,13 +265,18 @@ $('b-flip').onclick = async () => { play('click'); S.facing = S.facing === 'user
 
 // kind dial
 const dial = $('dial'), dialBtn = {};
-for (const [f, name, cx, cy] of KINDS) { const b = dialBtn[f] = h('button', { role: 'radio', onclick: () => setKind(f), style: `${cx ? 'right' : 'left'}:0;${cy ? 'bottom' : 'top'}:0;justify-content:${cx ? 'flex-end' : 'flex-start'};align-items:${cy ? 'flex-end' : 'flex-start'}` }, name); dial.append(b); }
+for (const [f, name, cx, cy] of KINDS) { const b = dialBtn[f] = h('button', { role: 'radio', onclick: () => turnTo(f), style: `${cx ? 'right' : 'left'}:0;${cy ? 'bottom' : 'top'}:0;justify-content:${cx ? 'flex-end' : 'flex-start'};align-items:${cy ? 'flex-end' : 'flex-start'}` }, name); dial.append(b); }
 dial.append($('dialk')); $('dialk').style.pointerEvents = 'none';
 let rot = 0;
-function setKind(f, quiet) { if (!looksIn(f).length) return toast('Those looks could not be loaded.'); const was = S.kind; S.kind = f; const t = KINDS.find(k => k[0] === f)[4]; let d = ((t - rot) % 360 + 540) % 360 - 180; rot += quiet ? t - rot : d; dial.style.setProperty('--rot', rot + 'deg'); for (const k in dialBtn) { dialBtn[k].setAttribute('aria-checked', k === f); dialBtn[k].tabIndex = k === f ? 0 : -1; } if (!quiet && was !== f) { play('dial'); buzz(8); } apply(); drawWheel(); keep(); }
-dial.onkeydown = e => { const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (!d) return; e.preventDefault(); const i = KINDS.findIndex(k => k[0] === S.kind), n = KINDS[(i + d + 4) % 4][0]; setKind(n); dialBtn[n].focus(); };
-{ let on = false; const at = e => { const r = dial.getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2; if (Math.hypot(x, y) < 10) return; const k = KINDS.find(k => k[2] === (x > 0 ? 1 : 0) && k[3] === (y > 0 ? 1 : 0)); if (k[0] !== S.kind) setKind(k[0]); };
+const turnTo = k => setKind(k === 'bend' && looksIn(S.board).length ? S.board : k);
+function setKind(f, quiet) { if (!looksIn(f).length) return toast('Those looks could not be loaded.'); const was = S.kind; if (guest && guest.family !== f) dropGuest(); S.kind = f; if (bentFam(f)) S.board = f; const bb = $('b-board'); bb.hidden = !bentFam(f) || !boards(); bb.setAttribute('aria-checked', f === 'vbend'); const t = KINDS.find(k => k[0] === dialOf(f))[4]; let d = ((t - rot) % 360 + 540) % 360 - 180; rot += quiet ? t - rot : d; dial.style.setProperty('--rot', rot + 'deg'); for (const k in dialBtn) { dialBtn[k].setAttribute('aria-checked', k === dialOf(f)); dialBtn[k].tabIndex = k === dialOf(f) ? 0 : -1; } if (!quiet && was !== f) { play('dial'); buzz(8); } apply(); drawWheel(); keep(); }
+dial.onkeydown = e => { const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (!d) return; e.preventDefault(); const i = KINDS.findIndex(k => k[0] === dialOf(S.kind)), n = KINDS[(i + d + 4) % 4][0]; turnTo(n); dialBtn[n].focus(); };
+{ let on = false; const at = e => { const r = dial.getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2; if (Math.hypot(x, y) < 10) return; const k = KINDS.find(k => k[2] === (x > 0 ? 1 : 0) && k[3] === (y > 0 ? 1 : 0)); if (k[0] !== dialOf(S.kind)) turnTo(k[0]); };
   dial.addEventListener('pointerdown', () => { on = true; }); dial.addEventListener('pointermove', e => { if (on && e.buttons) at(e); }); for (const n of ['pointerup', 'pointercancel']) addEventListener(n, () => { on = false; }); }
+
+const swapBoard = f => { const n = f || (S.kind === 'vbend' ? 'bend' : 'vbend'); if (n === S.kind) return; setKind(n); play('click'); lcdSay(n === 'vbend' ? 'Analog board' : 'Digital board', 900); refreshBay(); };
+$('b-board').onclick = () => swapBoard();
+const boardPair = (now, go) => h('div.pair', { role: 'radiogroup', 'aria-label': 'Circuit board' }, [['bend', 'Digital', 'camera chips'], ['vbend', 'Analog', 'video signal']].map(([k, t, d]) => h('button', { role: 'radio', 'aria-checked': k === now, onclick: () => go(k) }, h('b', null, t), h('small', null, d))));
 
 // look wheel
 const wheel = $('wheel'), wc = wheel.firstElementChild; let wx = 0, wAnim = 0;
@@ -264,7 +286,7 @@ function drawWheel() { // a knurled cylinder seen edge on
   const g = x.createLinearGradient(0, 0, 0, H); [[0, 'rgba(0,0,0,.62)'], [.2, 'rgba(255,255,255,.4)'], [.36, 'rgba(255,255,255,0)'], [.66, 'rgba(0,0,0,.12)'], [1, 'rgba(0,0,0,.78)']].forEach(s => g.addColorStop(...s)); x.fillStyle = g; x.fillRect(0, 0, W, H);
 }
 function step(d) { const l = looksIn(S.kind); if (l.length < 2) return; const i = l.indexOf(base()); pick(l[(i + d + l.length) % l.length].id); }
-function pick(id) { const l = allLooks().find(x => x.id === id); if (!l) return; S.look[l.family] = id; lcdMsg = ''; if (l.family !== S.kind) setKind(l.family); else { apply(); play('dial'); buzz(6); } keep(); }
+function pick(id) { const l = allLooks().find(x => x.id === id); if (!l) return; if (guest) toast(`${guest.name} was put back. Open its link again to see it.`); dropGuest(); S.look[l.family] = id; lcdMsg = ''; if (l.family !== S.kind) setKind(l.family); else { apply(); play('dial'); buzz(6); } keep(); refreshBay(); }
 function roll(d) { cancelAnimationFrame(wAnim); const from = wx, to = wx + d, t0 = performance.now(); const f = n => { const t = Math.min(1, (n - t0) / 170); wx = from + (to - from) * (1 - (1 - t) ** 3); drawWheel(); if (t < 1) wAnim = requestAnimationFrame(f); }; wAnim = requestAnimationFrame(f); }
 wheel.onkeydown = e => { const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]; if (d) { e.preventDefault(); step(d); roll(-d * 40); } };
 wheel.addEventListener('wheel', e => { e.preventDefault(); const n = performance.now(); if (n - (wheel.t || 0) < 90) return; wheel.t = n; const d = Math.sign(e.deltaY || e.deltaX); step(d); roll(-d * 40); }, { passive: false });
@@ -284,53 +306,116 @@ swipe(wheel, 46, true); swipe($('glass'), 44, false);
 // ---------- sheets ----------
 let back = null, choosing = null; // choosing: a stored photo waiting for a look
 function openSheet(id) { if (recording) { toast('Stop the recording first.'); return false; } if (counting) stopCount(); closeBay(); back = document.activeElement; sheet = $(id); sheet.hidden = false; body.inert = true; play('click'); return true; }
-function closeSheet() { if (!sheet) return; const s = sheet; sheet = null; s.hidden = true; body.append(toastEl); body.inert = false; bookRun++; closeView(); s.replaceChildren(); if (review) review.dirty = true; play('click'); back && back.focus && back.focus({ preventScroll: true }); const c = choosing; choosing = null; c && c.done(null); }
+function closeSheet() { if (!sheet) return; const s = sheet; sheet = null; s.hidden = true; body.append(toastEl); body.inert = false; bookRun++; closeView(); s.replaceChildren(); if (s.id === 'roll') free(); if (s.id === 'book') { previews.forEach(drop); previews.clear(); drop(shotNow); shotNow = null; } /* iPhones count canvas memory until it is shrunk */ if (review) review.dirty = true; play('click'); back && back.focus && back.focus({ preventScroll: true }); const c = choosing; choosing = null; c && c.done(null); }
 const closeBtn = f => h('button.tag.sq', { 'aria-label': 'Close', onclick: f }, h('span', null, icon('x')));
 addEventListener('keydown', e => { if (e.key === 'Escape') { if (sheet) viewing ? closeView(true) : closeSheet(); else closeBay(); } else if (e.key === ' ' && !sheet && (document.activeElement === document.body || !document.activeElement)) { e.preventDefault(); press(); } });
 
 // ---------- all looks ----------
-let bookRun = 0, bookTab = '';
-$('b-book').onclick = $('lcd').onclick = () => { if (openSheet('book')) { bookTab = S.kind; book(); } };
-function frameNow() { const s = choosing ? choosing.pic : review ? review.small : live && Cam.video.videoWidth ? Cam.video : null; if (!s) return null; const w = s.videoWidth || s.width, ht = s.videoHeight || s.height, m = Math.min(w, ht), c = canvasOf(320, 320), x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; if (!choosing && !review && Cam.mirror) { x.translate(320, 0); x.scale(-1, 1); } x.drawImage(s, (w - m) / 2, (ht - m) / 2, m, m, 0, 0, 320, 320); return c; }
+let bookRun = 0, bookTab = '', bookSub = '', bookFind = '';
+$('b-book').onclick = $('lcd').onclick = () => { if (openSheet('book')) { bookTab = dialOf(S.kind); bookSub = bentFam(S.kind) ? S.kind : ''; bookFind = ''; book(); } };
+function frameNow() { const s = choosing ? choosing.pic : review ? review.small : live && Cam.video.videoWidth ? Cam.video : null; if (!s) return null; return squareOf(s, !choosing && !review && Cam.mirror); }
+function squareOf(s, mirror) { const w = s.videoWidth || s.width, ht = s.videoHeight || s.height, m = Math.min(w, ht), c = canvasOf(320, 320), x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; if (mirror) { x.translate(320, 0); x.scale(-1, 1); } x.drawImage(s, (w - m) / 2, (ht - m) / 2, m, m, 0, 0, 320, 320); return c; }
 let shotNow = null; const previews = new Map();
+// Which cassette a tape look uses, as a control and a value.
+const formatOf = l => { const c = l.family === 'tape' && controlsOf('tape').find(c => c.key === 'format'); if (!c) return null; const v = l.params.format === undefined ? c.def : l.params.format; return c.options.find(o => o[0] === v) || null; };
 function book() {
   shotNow = frameNow(); previews.clear(); const el = $('book'), TABS = [...KINDS.map(k => [k[0], k[1]]), ['fav', icon('star'), 'Favourites'], ['mine', 'Mine', 'My own looks']], cards = h('div.cards', { role: 'tabpanel' });
-  const tabs = h('div.tabs', { role: 'tablist' }, TABS.map(([k, t, lb]) => h('button', { role: 'tab', 'aria-label': lb, 'data-k': k, onclick: () => { bookTab = k; play('click'); fill(); } }, t)));
-  const count = h('h2', null, 'Looks'); el.replaceChildren(h('div.sheethead', null, count, closeBtn(closeSheet)), tabs, cards);
-  function fill() {
-    const run = ++bookRun, list = bookTab === 'fav' ? allLooks().filter(l => S.fav.includes(l.id)) : bookTab === 'mine' ? S.mine.filter(l => IC.engines[l.family]) : looksIn(bookTab), now = choosing ? allLooks().find(l => l.id === choosing.id) : base(), todo = []; let on = false;
-    for (const b of tabs.children) b.setAttribute('aria-selected', b.dataset.k === bookTab); cards.scrollTop = 0; cards.classList.toggle('nopic', !shotNow);
-    const next = async () => { if (on) return; on = true; while (todo.length && run === bookRun) { const [l, pic] = todo.shift(); if (pic.firstChild || !pic.isConnected) continue; try { let c = previews.get(l.id); if (!c) { while (pipe.busy()) await wait(80); if (run !== bookRun) break; const o = await pipe.shoot(shotNow, { look: { ...tuned(l), aspect: '1:1' }, seed: 77 }); c = canvasOf(320, 320); c.getContext('2d').drawImage(o, 0, 0, 320, 320); drop(o); previews.set(l.id, c); } pic.replaceChildren(c); } catch (e) { console.warn(l.id, e); } await wait(16); } on = false; };
-    const io = shotNow && pipe && new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { io.unobserve(e.target); todo.push([e.target.look, e.target]); } next(); }, { root: cards, rootMargin: '120px' });
-    cards.replaceChildren(...list.map(l => {
-      const pic = h('span.pic'), fav = h('button.fav', { 'aria-label': `Favourite ${l.name}`, 'aria-pressed': S.fav.includes(l.id), onclick: () => { const i = S.fav.indexOf(l.id); i < 0 ? S.fav.push(l.id) : S.fav.splice(i, 1); fav.setAttribute('aria-pressed', i < 0); play('click'); keep(); if (bookTab === 'fav') fill(); } }, icon('star')); pic.look = l; if (io) io.observe(pic);
-      const mine = l.id.startsWith('my-'); let armed = 0; const rm = mine && h('button.rm', { 'aria-label': `Delete ${l.name}`, onclick: () => { if (!armed) { armed = 1; toast(`Tap the bin again to delete ${l.name}.`); setTimeout(() => { armed = 0; }, 4000); return; } S.mine = S.mine.filter(x => x.id !== l.id); S.fav = S.fav.filter(x => x !== l.id); delete S.tweaks[l.id]; keep(); fill(); apply(); } }, icon('bin'));
-      return h('div.card' + (l === now ? '.on' : ''), null, h('button.pick', { 'aria-current': l === now ? 'true' : null, onclick: () => { const c = choosing; choosing = null; if (!c) pick(l.id); closeSheet(); c && c.done(l); } }, shotNow && pic, h('b', null, l.name), h('small', null, l.blurb || '')), fav, rm);
-    }));
-    if (!list.length) cards.append(h('p.empty', null, bookTab === 'fav' ? 'Tap the star on any look to keep it here.' : 'Open the service door, turn the knobs until you like it, then press Save. Your looks are kept here.'));
-    count.textContent = choosing ? 'Develop it as' : shotNow ? 'Looks on your picture' : 'Looks'; const cur = cards.querySelector('.on'); if (cur) cards.scrollTop = Math.max(0, cur.offsetTop - cards.offsetTop - 60);
+  const tab = (k, sub = '') => { bookTab = k; bookSub = sub; bookFind = find.value = ''; play('click'); fill(); };
+  const tabs = h('div.tabs', { role: 'tablist' }, TABS.map(([k, t, lb]) => h('button', { role: 'tab', 'aria-label': lb, 'data-k': k, onclick: () => tab(k, k === 'bend' ? S.board : '') }, t)));
+  const find = h('input', { type: 'search', placeholder: 'Find a look', 'aria-label': 'Find a look by name', autocomplete: 'off', autocorrect: 'off', spellcheck: 'false', enterkeyhint: 'search', oninput: () => { bookFind = find.value; fill(); } }), chips = h('div.chips.hs');
+  find.onkeydown = e => { if (e.key === 'Enter') find.blur(); };
+  const count = h('h2', null, 'Looks'), makeBtn = !choosing && h('button.tag.warm', { onclick: startMake }, h('span', null, icon('make'), 'Make a look')); el.replaceChildren(h('div.sheethead', null, count, makeBtn, closeBtn(closeSheet)), h('label.find', null, icon('search'), find), tabs, chips, cards);
+  const words = l => `${l.name} ${l.blurb || ''} ${kindName(l.family)} ${(formatOf(l) || [])[1] || ''}`.toLowerCase();
+  function chosen() {
+    const q = bookFind.trim().toLowerCase().split(/\s+/).filter(Boolean); if (q.length) return allLooks().filter(l => { const w = words(l); return q.every(x => w.includes(x)); });
+    if (bookTab === 'fav') return allLooks().filter(l => S.fav.includes(l.id)); if (bookTab === 'mine') return S.mine.filter(l => IC.engines[l.family]);
+    if (bookTab === 'bend') return looksIn(looksIn(bookSub).length ? bookSub : 'bend'); const l = looksIn(bookTab); return bookSub ? l.filter(x => (formatOf(x) || [])[0] + '' === bookSub) : l;
   }
-  fill(); el.querySelector('.sheethead button').focus({ preventScroll: true });
+  function fillChips() {
+    const chip = (t, v, n) => h('button', { 'aria-pressed': bookSub === v, onclick: () => { bookSub = v; play('click'); fill(); } }, t, n && h('small', null, n)); let c = [];
+    if (!bookFind.trim()) { if (bookTab === 'bend' && boards()) c = [boardPair(bookSub, k => { bookSub = k; play('click'); fill(); })];
+      if (bookTab === 'tape') { const l = looksIn('tape'), m = new Map(); for (const x of l) { const f = formatOf(x); if (f) m.set(f[0] + '', [f[1], (m.get(f[0] + '') || [0, 0])[1] + 1]); } if (m.size > 1) c = [chip('All', '', l.length), ...controlsOf('tape').find(c => c.key === 'format').options.map(o => [o[0] + '', m.get(o[0] + '')]).filter(o => o[1]).map(([k, [t, n]]) => chip(t, k, n))]; } }
+    chips.replaceChildren(...c); chips.hidden = !c.length; const on = chips.querySelector('[aria-pressed=true]'); if (on) chips.scrollLeft = Math.max(0, on.offsetLeft - chips.offsetLeft - 60);
+  }
+  function fill() {
+    const run = ++bookRun, list = chosen(), q = bookFind.trim(), now = choosing ? allLooks().find(l => l.id === choosing.id) : base(), seen = new Set(); let on = false;
+    for (const b of tabs.children) b.setAttribute('aria-selected', !q && b.dataset.k === bookTab); fillChips(); cards.scrollTop = 0; cards.classList.toggle('nopic', !shotNow);
+    // Only cards on screen are drawn, one after another.
+    const next = async () => { if (on) return; on = true; while (seen.size && run === bookRun) { const pic = seen.values().next().value, l = pic.look; seen.delete(pic); io.unobserve(pic); try { let c = previews.get(l.id); if (!c) { while (pipe.busy()) await wait(80); if (run !== bookRun) break; const o = await pipe.shoot(shotNow, { look: { ...tuned(l), aspect: '1:1' }, seed: 77 }); c = canvasOf(320, 320); c.getContext('2d').drawImage(o, 0, 0, 320, 320); drop(o); previews.set(l.id, c); } pic.replaceChildren(c); } catch (e) { console.warn(l.id, e); } await wait(16); } on = false; };
+    const io = shotNow && pipe && new IntersectionObserver(es => { for (const e of es) e.isIntersecting ? seen.add(e.target) : seen.delete(e.target); next(); }, { root: cards, rootMargin: '120px' });
+    cards.replaceChildren(...list.map(l => {
+      const pic = h('span.pic'), fav = h('button.fav', { 'aria-label': `Favourite ${l.name}`, 'aria-pressed': S.fav.includes(l.id), onclick: () => { const i = S.fav.indexOf(l.id); i < 0 ? S.fav.push(l.id) : S.fav.splice(i, 1); fav.setAttribute('aria-pressed', i < 0); play('click'); keep(); if (bookTab === 'fav' && !bookFind) fill(); } }, icon('star')); pic.look = l; if (io) io.observe(pic);
+      const more = isMine(l) && !choosing && h('button.rm', { 'aria-label': `Rename, copy, share or delete ${l.name}`, onclick: () => cardMenu(card, l, fill) }, icon('more'));
+      const card = h('div.card' + (l === now ? '.on' : ''), null, h('button.pick', { 'aria-current': l === now ? 'true' : null, onclick: () => { const c = choosing; choosing = null; if (!c) pick(l.id); closeSheet(); c && c.done(l); } }, shotNow && pic, h('b', null, l.name), h('small', null, q || bookTab === 'fav' ? kindName(l.family) + '. ' : '', l.blurb || '')), fav, more); return card;
+    }));
+    if (!q && bookTab === 'mine' && !choosing) cards.prepend(opener());
+    if (!list.length) cards.append(h('div.empty', null, h('p', null, q ? `No look called \u201c${q}\u201d.` : bookTab === 'fav' ? 'Tap the star on any look to keep it here.' : 'Your own looks live here. Start from any look, bend it until you like it, and save it under a name.'), bookTab === 'mine' && !q && !choosing && h('button.tag.warm', { onclick: startMake }, h('span', null, icon('make'), 'Make a look'))));
+    count.textContent = choosing ? 'Develop it as' : 'Looks'; const cur = cards.querySelector('.on'); if (cur) cards.scrollTop = Math.max(0, cur.offsetTop - cards.offsetTop - 60);
+  }
+  fill(); el.querySelector('.sheethead button:last-child').focus({ preventScroll: true });
+}
+const startMake = () => { closeSheet(); openMake(); };
+// Paste a look somebody sent.
+function opener() {
+  const inp = h('input', { type: 'text', 'aria-label': 'Link or code of a shared look', placeholder: 'Paste a shared look here', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', maxlength: 6000 }), go = () => { if (!inp.value.trim()) return inp.focus(); const l = readLook(inp.value); if (!l) return toast('That is not a look, or part of the link is missing.'); closeSheet(); tryGuest(l); };
+  inp.onpaste = () => setTimeout(() => { if (readLook(inp.value)) go(); }, 0); const f = h('form.opener', { onsubmit: e => { e.preventDefault(); go(); } }, inp, h('button.tag', null, h('span', null, 'Open'))); f.lastChild.type = 'submit'; return f;
+}
+// The back of one of my own cards.
+function cardMenu(card, l, done) {
+  if (card.querySelector('.back')) return; play('click'); let armed = 0; const shut = () => { box.remove(); }, box = h('div.back'), item = (ic, t, f) => h('button', { onclick: f }, h('i', null, icon(ic)), h('span', null, t));
+  const rename = () => { const inp = h('input', { type: 'text', maxlength: 18, value: l.name, 'aria-label': 'New name', autocomplete: 'off', enterkeyhint: 'done' }), f = h('form', { onsubmit: e => { e.preventDefault(); l.name = cleanName(inp.value) || l.name; keep(); apply(); play('click'); done(); } }, h('b', null, 'New name'), inp, h('button.tag.warm', null, h('span', null, 'Rename'))); f.lastChild.type = 'submit'; box.replaceChildren(f, closeBtn(shut)); inp.focus(); inp.select(); };
+  const bin = item('bin', 'Delete', () => { if (!armed) { armed = 1; bin.classList.add('hot'); bin.lastChild.textContent = 'Sure?'; return; } S.mine = S.mine.filter(x => x.id !== l.id); S.fav = S.fav.filter(x => x !== l.id); delete S.tweaks[l.id]; keep(); play('eject'); done(); apply(); });
+  box.append(item('pen', 'Rename', rename), item('copy', 'Duplicate', () => { const c = { ...structuredClone(l), id: newId(), name: freshName(l.name) }; S.mine.splice(S.mine.indexOf(l) + 1, 0, c); keep(); play('click'); done(); toast(`${c.name} is a separate copy.`); }), item('share', 'Share', () => share(l)), bin, closeBtn(shut)); card.append(box); box.querySelector('button').focus({ preventScroll: true });
 }
 
 // ---------- service door ----------
-const bay = $('bay'); let bayOpen = false;
-$('b-door').onclick = () => openBay(true);
-function closeBay() { if (!bayOpen) return; bayOpen = false; body.classList.remove('open'); bay.hidden = true; bay.replaceChildren(); play('click'); requestAnimationFrame(() => { drawWheel(); paintLcd(); }); $('b-door').focus({ preventScroll: true }); }
+const bay = $('bay'); let bayOpen = false, bayMode = ''; // 'door' for every knob, 'make' for the look maker
+$('b-door').onclick = () => openBay(true); $('b-make').onclick = () => openMake(true);
+const refreshBay = () => { if (bayOpen) bayMode === 'make' ? openMake() : openBay(); };
+function closeBay() { if (!bayOpen) return; const from = bayMode; bayOpen = false; bayMode = ''; tileRun++; peek(false); body.classList.remove('open'); bay.hidden = true; bay.replaceChildren(); play('click'); requestAnimationFrame(() => { drawWheel(); paintLcd(); }); $(from === 'make' ? 'b-make' : 'b-door').focus({ preventScroll: true }); }
+function bayStart(mode, cls, anim) { bayOpen = true; bayMode = mode; $('zoom').hidden = true; body.classList.add('open'); bay.hidden = false; bay.className = cls; if (anim) play('eject'); }
+function lidOff() { if (!reduced.matches) { const lid = h('div.lid.metal', { 'aria-hidden': 'true' }, h('i.screw'), h('i.screw'), h('i.screw'), h('i.screw')); lid.onanimationend = () => lid.remove(); bay.append(lid); } bay.querySelector('.bayhead button:last-child').focus({ preventScroll: true }); }
 function openBay(anim) {
-  const fam = S.kind, bent = fam === 'bend'; if (bent) once('--pcb', board); else once('--crinkle', () => tile(320, 320, pebbled(7, 42, .25)));
-  bayOpen = true; $('zoom').hidden = true; body.classList.add('open'); bay.hidden = false; bay.className = bent ? 'pcb' : ''; if (anim) play('eject');
+  const fam = S.kind, bent = bentFam(fam); if (fam === 'bend') once('--pcb', board); else once('--crinkle', () => tile(320, 320, pebbled(7, 42, .25)));
+  tileRun++; bayStart('door', fam === 'bend' ? 'pcb' : fam === 'vbend' ? 'rack' : '', anim);
   const b = base(), controls = controlsOf(fam), val = k => { const p = tuned(base()).params; return p[k.key] === undefined ? k.def : p[k.key]; };
-  const help = h('span', null, bent ? 'Pick a tool, then join a sensor pin to a processor pin.' : 'Drag a knob up or down. Double tap puts it back.');
-  const foot = h('div.help'), reset = h('button.tag', { onclick: () => { delete S.tweaks[base().id]; keep(); play('click'); apply(); const y = scroll.scrollTop; openBay(); bay.querySelector('.bayscroll').scrollTop = y; }, 'aria-label': 'Put everything back' }, h('span', null, 'Reset')), save = h('button.tag', { onclick: () => { if (bay.querySelector('.namer')) return; const inp = h('input', { type: 'text', maxlength: 18, 'aria-label': 'Name for your look', placeholder: 'Name your look', autocomplete: 'off', enterkeyhint: 'done' }), ok = () => { const n = inp.value.trim() || 'My look', cur = base(), l = { id: 'my-' + Date.now().toString(36), family: fam, name: n, blurb: `Your own, made from ${cur.name}.`, params: structuredClone(tuned(cur).params), ...(cur.aspect && { aspect: cur.aspect }) }; S.mine.push(l); delete S.tweaks[cur.id]; S.look[fam] = l.id; keep(); apply(); openBay(); toast(`Saved. ${n} is on the wheel and under Mine.`); play('click'); }; const row = h('form.namer', { onsubmit: e => { e.preventDefault(); ok(); } }, inp, h('button.tag', { type: 'submit' }, h('span', null, 'Save'))); row.querySelector('button').type = 'submit'; bay.querySelector('.bayhead').after(row); inp.focus(); } }, h('span', null, 'Save'));
-  const mark = () => { reset.disabled = !tweaked(base()); }, set = (key, v) => { const l = base(), t = S.tweaks[l.id] || (S.tweaks[l.id] = {}), c = controls.find(c => c.key === key), was = l.params[key] === undefined ? c && c.def : l.params[key]; if (JSON.stringify(was) === JSON.stringify(v)) delete t[key]; else t[key] = v; if (!Object.keys(t).length) delete S.tweaks[l.id]; keep(); apply(); mark(); };
-  const scroll = h('div.bayscroll'); let group = null, grid = null;
-  if (bent) scroll.append(patchbay(val({ key: 'wires', def: [] }) || [], w => set('wires', w), t => { help.textContent = t; }));
-  for (const c of controls) { if (!grid || c.group !== group) { group = c.group; if (group) scroll.append(h('h3.grp', null, group)); scroll.append(grid = h('div.knobs')); } grid.append(c.options ? chooser(c, val(c), v => set(c.key, v), help) : pot(c, val(c), v => set(c.key, v), help)); }
-  const dice = bent && IC.engines.bend.random && h('button.tag', { 'aria-label': 'Surprise me', onclick: () => { const l = base(), p = IC.engines.bend.random(Math.random), t = {}; for (const k in l.params) t[k] = k === 'wires' ? [] : (controls.find(c => c.key === k) || {}).def; Object.assign(t, p); S.tweaks[l.id] = t; keep(); play('dial'); buzz(10); apply(); const y = scroll.scrollTop; openBay(); bay.querySelector('.bayscroll').scrollTop = y; } }, h('span', null, icon('dice'), 'Surprise me'));
-  foot.append(help); if (dice) foot.append(dice);
-  bay.replaceChildren(h('div.bayhead', null, h('h2', null, b.name), reset, save, closeBtn(closeBay)), scroll, foot); mark();
-  scroll.querySelectorAll('.win canvas').forEach(c => c.paint()); if (anim) { if (!reduced.matches) { const lid = h('div.lid.metal', { 'aria-hidden': 'true' }, h('i.screw'), h('i.screw'), h('i.screw'), h('i.screw')); lid.onanimationend = () => lid.remove(); bay.append(lid); } bay.querySelector('.bayhead button:last-child').focus({ preventScroll: true }); }
+  const KNOBS = 'Drag a knob up or down. Double tap puts it back.', hint = fam === 'bend' ? 'Pick a tool, then join a sensor pin to a processor pin.' : fam === 'vbend' ? 'Tap a left jack, then a right one. Or drag a cable.' : KNOBS, help = h('span', null, hint);
+  const again = () => { const y = scroll.scrollTop; openBay(); bay.querySelector('.bayscroll').scrollTop = y; };
+  const foot = h('div.help'), reset = h('button.tag', { onclick: () => { delete S.tweaks[base().id]; keep(); play('click'); apply(); again(); }, 'aria-label': 'Put everything back' }, h('span', null, 'Reset')), save = h('button.tag', { onclick: () => {
+    const old = bay.querySelector('.namer'); if (old) return old.remove(); const inp = nameBox(), own = isMine(base()), ok = over => { const l = saveLook(inp.value, over); openBay(); toast(`${over ? 'Updated' : 'Saved'}. ${l.name} is on the wheel and under Mine.`); };
+    const row = h('form.namer', { onsubmit: e => { e.preventDefault(); ok(own); } }, inp, own && h('button.tag', { onclick: () => ok(false) }, h('span', null, 'As new')), h('button.tag.warm', null, h('span', null, own ? 'Update' : 'Save'))); row.lastChild.type = 'submit'; bay.querySelector('.bayhead').after(row); } }, h('span', null, 'Save'));
+  const mark = () => { reset.disabled = !tweaked(base()); }, set = (key, v) => { const l = base(), t = S.tweaks[l.id] || (S.tweaks[l.id] = {}), c = controls.find(c => c.key === key), was = l.params[key] === undefined ? c ? c.def : [] : l.params[key]; if (JSON.stringify(was) === JSON.stringify(v)) delete t[key]; else t[key] = v; if (!Object.keys(t).length) delete S.tweaks[l.id]; keep(); apply(); mark(); };
+  const scroll = h('div.bayscroll'), jump = h('div.jump.hs', null, h('button.go', { onclick: () => { play('click'); openMake(); } }, icon('make'), 'Make a look')), secs = [];
+  const section = (name, first) => { const s = h('section', { 'aria-label': name }, !first && h('h3.grp', null, name)); scroll.append(s); const b = h('button', { onclick: () => { play('click'); scroll.scrollTo({ top: s.offsetTop - scroll.offsetTop - 2, behavior: reduced.matches ? 'auto' : 'smooth' }); } }, name); secs.push([s, b]); return s; };
+  if (bent) { const s = section(fam === 'bend' ? 'Wires' : 'Cables', true); if (boards()) s.append(boardPair(fam, swapBoard)); const list = val({ key: 'wires', def: [] }) || [], put = w => set('wires', w), tell = t => { help.textContent = t; }; s.append(fam === 'bend' ? patchbay(list, put, tell) : cables(list, put, tell, foot, scroll)); }
+  const groups = new Map(); for (const c of controls) { const k = c.group || ''; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(c); }
+  const rack = fam === 'tape' && controls.find(c => c.key === 'format' && c.options); if (rack) section('Cassette', true).append(cassettes(rack, val(rack), v => set('format', v), t => { help.textContent = t; }));
+  for (const [name, cs] of groups) { const s = section(name || (groups.size > 1 ? 'Other' : 'Knobs'), !name && groups.size < 2), grid = h('div.knobs'); for (const c of cs) if (c !== rack) grid.append(c.options ? chooser(c, val(c), v => set(c.key, v), help) : pot(c, val(c), v => set(c.key, v), help)); if (grid.children.length) s.append(grid); else { s.remove(); secs.pop(); } }
+  if (secs.length > 1) jump.append(...secs.map(x => x[1])); let lit = null; const light = () => { const y = scroll.scrollTop + scroll.offsetTop + 40, end = scroll.scrollTop + scroll.clientHeight >= scroll.scrollHeight - 4, n = end && scroll.scrollTop > 0 ? secs[secs.length - 1] : [...secs].reverse().find(x => x[0].offsetTop <= y) || secs[0]; if (!n || n === lit) return; if (lit) lit[1].removeAttribute('aria-current'); lit = n; if (n !== secs[0]) { foot.dispatchEvent(new Event('leave')); if (bent) help.textContent = KNOBS; } else if (help.textContent === KNOBS) help.textContent = hint; n[1].setAttribute('aria-current', 'true'); jump.scrollTo({ left: n[1].offsetLeft - jump.offsetLeft - 120, behavior: 'auto' }); }; scroll.onscroll = light;
+  const dice = bent && IC.engines[fam].random && h('button.tag', { 'aria-label': 'Surprise me', onclick: () => { if (luck.id !== b.id) luck = { id: b.id, was: [] }; luck.was.push(copyP(S.tweaks[b.id] || {})); if (luck.was.length > 40) luck.was.shift(); surprise(); play('dial'); buzz(10); again(); } }, h('span', null, icon('dice'), 'Surprise me'));
+  const undo = dice && luck.id === b.id && luck.was.length > 0 && h('button.tag.sq', { 'aria-label': 'Go back to the one before', onclick: () => { S.tweaks[b.id] = luck.was.pop(); if (!tweaked(b)) delete S.tweaks[b.id]; keep(); apply(); play('click'); again(); } }, h('span', null, icon('undo')));
+  foot.append(help); if (undo) foot.append(undo); if (dice) foot.append(dice);
+  bay.replaceChildren(h('div.bayhead', null, h('h2', null, b.name), reset, save, closeBtn(closeBay)), jump, scroll, foot); mark();
+  scroll.querySelectorAll('.win canvas').forEach(c => c.paint()); light(); jump.scrollLeft = 0; if (anim) lidOff();
+}
+let luck = { id: '', was: [] }; // the settings each surprise replaced
+function surprise() { const l = base(); putParams({ ...Object.fromEntries(Object.keys(l.params).map(k => [k, defOf(l.family, k)])), wires: [], ...IC.engines[l.family].random(Math.random) }); }
+// Cassettes to scale, in millimetres: shell width and height, window, tape colour. Sizes are the published shell sizes.
+const SHELLS = [[/vhs-?c|compact/i, 92, 59, 'vhsc'], [/vhs|s-?vhs/i, 187, 103, 'vhs'], [/hi-?8|video ?8|^8|8 ?mm|d8|digital ?8/i, 95, 62.5, 'v8'], [/beta/i, 156, 96, 'beta'], [/matic|umat|3.4/i, 221, 140, 'umat'], [/2000/i, 183, 111, 'vhs'], [/dv/i, 66, 48, 'dv'], [/reel|quad|inch|type ?c|two|\bc\b/i, 190, 190, 'reel']];
+function shell(key, label) {
+  const m = SHELLS.find(r => r[0].test(label)) || SHELLS.find(r => r[0].test(key)), [, w, ht, kind] = m || [0, 150, 95, /none|live|off|no tape/i.test(label + key) ? 'none' : 'vhs'], k = .4 + 10 / w, W = Math.min(82, w * k), H = Math.min(64, W * ht / w), s = svg('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, class: 'shell', 'aria-hidden': 'true' }), r = (x, y, a, b, f, o = {}) => { const e = svg('rect', { x, y, width: a, height: b, fill: f, ...o }); s.append(e); return e; }, c = (x, y, q, f, o = {}) => s.append(svg('circle', { cx: x, cy: y, r: q, fill: f, ...o }));
+  if (kind === 'none') { s.append(svg('path', { d: `M4 ${H * .5}h${W * .35}M${W * .65 - 4} ${H * .5}h${W * .35}`, stroke: '#15120f', 'stroke-width': 4 })); r(W * .33, H * .3, W * .34, H * .4, '#c9c2b4', { rx: 3, stroke: '#15120f' }); return s; }
+  if (kind === 'reel') { const q = H / 2 - 1; c(W / 2, H / 2, q, '#c9c4ba', { stroke: '#15120f' }); c(W / 2, H / 2, q * .82, '#3a2418'); for (let i = 0; i < 3; i++) { const a = i * 2.094 + .5; c(W / 2 + Math.cos(a) * q * .56, H / 2 + Math.sin(a) * q * .56, q * .24, '#8a8378'); } c(W / 2, H / 2, q * .26, '#efebe2', { stroke: '#15120f' }); return s; }
+  const dark = { umat: '#4b4a46', dv: '#2c3038', v8: '#26272b' }[kind] || '#23211f'; r(.5, .5, W - 1, H - 1, dark, { rx: 2.5, stroke: '#0a0908' }); r(1.5, 1.2, W - 3, 1, 'rgba(255,255,255,.35)');
+  const hub = (x, y, q, pack) => { c(x, y, pack, '#3b241a'); c(x, y, q, '#ece7dc', { stroke: '#15120f', 'stroke-width': .6 }); for (let i = 0; i < 6; i++) { const a = i * 1.047; s.append(svg('path', { d: `M${x + Math.cos(a) * q} ${y + Math.sin(a) * q}L${x + Math.cos(a) * q * .6} ${y + Math.sin(a) * q * .6}`, stroke: '#15120f', 'stroke-width': .9 })); } };
+  if (kind === 'vhsc') { r(W * .09, H * .16, W * .5, H * .66, '#c9bfa8', { rx: 1.5 }); r(W * .66, H * .2, W * .26, H * .56, '#0f0d0c', { rx: 2 }); hub(W * .79, H * .48, H * .15, H * .24); return s; }
+  const small = kind === 'dv' || kind === 'v8', ly = small ? .08 : .1, lh = small ? .26 : .22; r(W * .1, H * ly, W * .8, H * lh, { vhs: '#efe7d2', beta: '#e8d9b0', umat: '#d6dde0', v8: '#d9d2c2', dv: '#cfd8e2' }[kind], { rx: 1 }); r(W * .14, H * (ly + lh * .55), W * .5, 1, 'rgba(60,40,30,.45)');
+  const y = H * (small ? .62 : .64), x0 = W * (kind === 'beta' ? .3 : .27), q = H * (small ? .13 : .12); r(W * .12, y - H * .2, W * .76, H * .4, '#0d0b0a', { rx: 2, stroke: 'rgba(255,255,255,.16)' }); hub(x0, y, q, H * .19); hub(W - x0, y, q, H * .145); if (kind === 'vhs') r(W * .42, y - H * .14, W * .16, H * .28, '#23211f', { rx: 1 }); return s;
+}
+function cassettes(c, v, set, tell) {
+  const box = h('div.tapes.hs', { role: 'radiogroup', 'aria-label': c.label }), about = o => { const f = (IC.engines.tape.formats || []).find(x => x.key === o[0]) || {}; return f.help || f.blurb || c.help || o[1]; };
+  box.append(...c.options.map(o => h('button', { role: 'radio', 'aria-checked': o[0] === v, onclick: e => { if (v === o[0]) return tell(about(o)); v = o[0]; for (const b of box.children) b.setAttribute('aria-checked', b === e.currentTarget); play('motor'); buzz(12); tell(about(o)); set(v); } }, h('span.bed', null, shell(String(o[0]), String(o[1]))), h('b', null, o[1]))));
+  requestAnimationFrame(() => { const on = box.querySelector('[aria-checked=true]'); if (on) box.scrollLeft = on.offsetLeft - box.offsetLeft - 90; }); return box;
 }
 const dec = s => { const t = String(s); return t.includes('.') ? t.split('.')[1].length : 0; };
 function pot(c, v, set, help) {
@@ -379,6 +464,186 @@ function patchbay(list, set, tell) {
   new ResizeObserver(draw).observe(bd); return h('div', null, ops, bd);
 }
 
+// Analog patch bay: signal points on the left, control points on the right, cables sagging between them.
+// Each cable carries a small pot by its right-hand plug: full right is the signal, full left the signal upside down.
+function cables(list, set, tell, foot, scroll) {
+  const E = IC.engines.vbend, B = E.board || { outs: [], ins: [] }, MAX = 8, HUES = ['#f0c22e', '#e8483a', '#ece8df', '#4db0ea', '#62c46c', '#ee8a2c', '#c07be0', '#f08db0'];
+  let wires = list.map(w => ({ ...w })), from = null, drag = null, picked = null, sup = 0; const col = w => (E.wireColor && E.wireColor(w)) || HUES[Math.max(0, B.outs.findIndex(o => o.key === w.a)) % 8];
+  const ROW = 36, HT = Math.max(B.outs.length, B.ins.length) * ROW + 6, s = svg('svg'), jack = { a: {}, b: {} };
+  const mk = (p, side, i, n) => jack[side][p.key] = h('button.jk.' + side, { 'data-side': side, 'data-k': p.key, 'aria-label': `${side === 'a' ? 'From' : 'Into'} ${p.label}`, style: `top:${(i + .5) * (HT - 6) / n + 3 - ROW / 2}px;height:${ROW}px;--c:${side === 'a' ? col({ a: p.key, b: '', amt: 1 }) : '#1b1a19'}` }, h('span', null, p.label), h('i'));
+  const bd = h('div.av', { style: `height:${HT}px` }, B.outs.map((p, i) => mk(p, 'a', i, B.outs.length)), B.ins.map((p, i) => mk(p, 'b', i, B.ins.length)), s);
+  const info = (side, k) => B[side === 'a' ? 'outs' : 'ins'].find(p => p.key === k) || { label: k, help: '' }, at = (side, k) => { const e = jack[side][k]; if (!e) return null; const i = e.lastChild; return [e.offsetLeft + i.offsetLeft + i.offsetWidth / 2, e.offsetTop + e.offsetHeight / 2]; };
+  const put = () => set(wires.map(w => ({ ...w }))), name = w => `${info('a', w.a).label} into ${info('b', w.b).label}`, pct = v => `${v < 0 ? 'inverted ' : ''}${Math.round(Math.abs(v) * 100)}%`;
+  const bez = ([x0, y0], [x1, y1]) => { const dx = Math.max(24, x1 - x0), g = 26 + Math.abs(y1 - y0) * .07; return [[x0, y0], [x0 + dx * .42, y0 + g], [x1 - dx * .42, y1 + g], [x1, y1]]; }, path = p => `M${p[0]}C${p[1]} ${p[2]} ${p[3]}`, on = (p, t) => { const u = 1 - t, f = i => u * u * u * p[0][i] + 3 * u * u * t * p[1][i] + 3 * u * t * t * p[2][i] + t * t * t * p[3][i]; return [f(0), f(1)]; };
+  const cord = (d, c, o = 1) => { const g = svg('g', { opacity: o, 'pointer-events': 'none' }); for (const [st, w, dy] of [['rgba(0,0,0,.45)', 7, 5], ['rgba(0,0,0,.65)', 6.6, 0], [c, 5, 0], ['rgba(255,255,255,.4)', 1.2, -1.3]]) g.append(svg('path', { d, stroke: st, 'stroke-width': w, transform: `translate(0 ${dy})` })); return g; };
+  const plug = (x, y, c) => { const g = svg('g', { 'pointer-events': 'none' }); g.append(svg('circle', { cx: x, cy: y + 2, r: 9.5, fill: 'rgba(0,0,0,.4)' }), svg('circle', { cx: x, cy: y, r: 9, fill: c, stroke: '#17120e' }), svg('circle', { cx: x, cy: y, r: 5.2, fill: '#cfc9bd', stroke: 'rgba(0,0,0,.55)' }), svg('path', { d: `M${x - 5} ${y - 5}A7 7 0 0 1 ${x + 5} ${y - 5}`, stroke: 'rgba(255,255,255,.6)', 'stroke-width': 1.3 })); return g; };
+  function draw() {
+    if (!bd.clientWidth) return; s.replaceChildren(); const used = {}, top = []; for (const k of ['a', 'b']) for (const j in jack[k]) jack[k][j].classList.toggle('in', wires.some(w => w[k] === j));
+    wires.forEach(w => { const p0 = at('a', w.a), p1 = at('b', w.b); if (!p0 || !p1) return; const p = bez(p0, p1), d = path(p), c = col(w), n = used[w.b] = (used[w.b] || 0) + 1, q = on(p, .8 - (n - 1) * .17), g = svg('g'); g.append(cord(d, c), plug(...p0, c), plug(...p1, c));
+      const hit = svg('path', { d: 'M' + Array.from({ length: 13 }, (_, i) => on(p, .08 + i * .07).map(v => v.toFixed(1))).join('L'), class: 'hit', tabindex: 0, role: 'button', 'aria-label': `Pull out ${name(w)}` }), pull = () => out(w); hit.addEventListener('click', () => { if (performance.now() > sup) pull(); }); hit.addEventListener('keydown', e => { if (['Enter', ' ', 'Delete', 'Backspace'].includes(e.key)) { e.preventDefault(); pull(); } }); g.append(hit); s.append(g);
+      const k = svg('g', { class: 'amt' + (picked === w ? ' sel' : ''), transform: `translate(${q})` }), needle = svg('path', { d: 'M0 -10V-3.5', stroke: '#e0491c', 'stroke-width': 3 }), turn = () => needle.setAttribute('transform', `rotate(${(w.amt || 0) * 135})`), pad = svg('circle', { r: 20, fill: 'transparent' }); turn();
+      k.append(svg('circle', { r: 13.5, cy: 2, fill: 'rgba(0,0,0,.5)' }), svg('circle', { r: 13, fill: '#1a1713', stroke: c, 'stroke-width': 2 }), svg('circle', { r: 10, fill: '#cfc8bb' }), svg('path', { d: 'M-7 -5A9 9 0 0 1 7 -5', stroke: '#fff', 'stroke-width': 1.6 }), needle, pad); top.push(k);
+      let id = null, y = 0, raw = 0, moved = 0; pad.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); id = e.pointerId; pad.setPointerCapture(id); y = e.clientY - e.clientX; raw = w.amt || 0; moved = 0; if (picked !== w) { pick2(w, true); } });
+      pad.addEventListener('pointermove', e => { if (e.pointerId !== id) return; const q = e.clientY - e.clientX, dy = y - q; y = q; moved += Math.abs(dy); raw = clamp(raw + dy / 110, -1, 1); const v = Math.abs(raw) < .04 ? 0 : +raw.toFixed(2); if (v === w.amt) return; w.amt = v; turn(); strip(w); put(); }); const up = e => { if (e.pointerId === id) { id = null; sup = performance.now() + 80; draw(); } }; pad.addEventListener('pointerup', up); pad.addEventListener('pointercancel', up); });
+    s.append(...top); if (drag) s.append(cord(path(drag.p), drag.c, .9));
+  }
+  function pick2(w, soft) { picked = w; strip(w); if (!soft) draw(); else for (const k of s.querySelectorAll('.amt')) k.classList.remove('sel'); }
+  let sl = null; function strip(w) { // the chosen cable's amount, full width, at the bottom of the panel
+    let e = foot.querySelector('.ampot'); if (!w) { e && e.remove(); foot.classList.remove('cable'); return; }
+    if (e && e.w === w) { if (document.activeElement !== sl) sl.value = w.amt; e.firstChild.lastChild.textContent = pct(w.amt); return; } e && e.remove(); foot.classList.add('cable');
+    sl = h('input', { type: 'range', min: -1, max: 1, step: .02, value: w.amt, 'aria-label': `Amount, ${name(w)}`, oninput: () => { w.amt = Math.abs(sl.value) < .04 ? 0 : +sl.value; put(); draw(); strip(w); } }); sl.value = w.amt;
+    e = h('div.ampot', null, h('span', null, h('b', null, name(w)), h('small', null, pct(w.amt))), sl, h('button.tag', { onclick: () => out(w) }, h('span', null, 'Pull out')), h('button.tag.sq', { 'aria-label': 'Done with this cable', onclick: () => pick2(null) }, h('span', null, icon('x')))); e.w = w; foot.append(e);
+  }
+  function out(w) { wires = wires.filter(x => x !== w); if (picked === w) picked = null; strip(picked); play('click'); buzz(8); put(); draw(); tell(`Pulled out ${name(w)}.`); }
+  const arm = b => { if (from) from.classList.remove('sel'); from = b; if (b) b.classList.add('sel'); bd.classList.toggle('want-b', !!b && b.dataset.side === 'a'); bd.classList.toggle('want-a', !!b && b.dataset.side === 'b'); };
+  function join(a, b) { const old = wires.find(w => w.a === a && w.b === b); if (old) { pick2(old); return tell('Those two are already joined. Turn its amount.'); } if (wires.length >= MAX) return tell('All eight cables are in use. Pull one out first.'); const w = { a, b, amt: .6 }; wires.push(w); play('click'); buzz(8); put(); picked = w; strip(w); draw(); tell(info('b', b).help || name(w)); }
+  bd.addEventListener('click', e => { const b = e.target.closest('.jk'); if (!b || performance.now() < sup) return; const side = b.dataset.side; if (picked) pick2(null); if (!from) { arm(b); play('dial'); return tell(`${info(side, b.dataset.k).help || info(side, b.dataset.k).label} ${side === 'a' ? 'Now tap a jack on the right.' : 'Now tap a jack on the left.'}`); } if (from === b) return arm(null); if (from.dataset.side === side) { arm(b); play('dial'); return tell(info(side, b.dataset.k).help); } const f = from.dataset.k; arm(null); side === 'b' ? join(f, b.dataset.k) : join(b.dataset.k, f); });
+  let id = null, start = null, last = null, edge = 0; const slide = () => { if (!drag) return; const r = scroll.getBoundingClientRect(), d = last.clientY < r.top + 36 ? -7 : last.clientY > r.bottom - 36 ? 7 : 0; if (d) { scroll.scrollTop += d; follow(); } edge = requestAnimationFrame(slide); };
+  const under = e => document.elementsFromPoint(e.clientX, e.clientY).find(x => x.closest && x.closest('.jk')), follow = () => { const r = bd.getBoundingClientRect(), p = [last.clientX - r.left, last.clientY - r.top], j = at(start.dataset.side, start.dataset.k); drag.p = start.dataset.side === 'a' ? bez(j, p) : bez(p, j); const t = under(last), n = t && t.closest('.jk'); for (const x of bd.querySelectorAll('.over')) x.classList.remove('over'); if (n && n.dataset.side !== start.dataset.side) n.classList.add('over'); draw(); };
+  bd.addEventListener('pointerdown', e => { const b = e.target.closest('.jk'); if (!b || (e.pointerType === 'touch' && !e.target.matches('i'))) return; id = e.pointerId; start = b; start.p = [e.clientX, e.clientY]; });
+  bd.addEventListener('pointermove', e => { if (e.pointerId !== id || !start) return; last = e; if (!drag) { if (Math.hypot(e.clientX - start.p[0], e.clientY - start.p[1]) < 10) return; bd.setPointerCapture(id); if (picked) pick2(null); arm(start); drag = { c: start.dataset.side === 'a' ? col({ a: start.dataset.k, b: '', amt: 1 }) : '#cfc9bd' }; cancelAnimationFrame(edge); edge = requestAnimationFrame(slide); } follow(); });
+  const up = e => { if (e.pointerId !== id) return; id = null; if (!drag) return; cancelAnimationFrame(edge); drag = null; sup = performance.now() + 80; const t = e.type === 'pointerup' && under(e), n = t && t.closest('.jk'), a = start; for (const x of bd.querySelectorAll('.over')) x.classList.remove('over'); arm(null); if (n && n.dataset.side !== a.dataset.side) a.dataset.side === 'a' ? join(a.dataset.k, n.dataset.k) : join(n.dataset.k, a.dataset.k); else draw(); }; bd.addEventListener('pointerup', up); bd.addEventListener('pointercancel', up);
+  foot.addEventListener('leave', () => { if (picked) pick2(null); }); new ResizeObserver(draw).observe(bd); return h('div', null, h('div.avhead', null, h('span', null, 'Signal from'), h('span', null, 'Control into')), bd);
+}
+
+// ---------- names, saving ----------
+const cleanName = t => String(t).replace(/[\p{C}\p{Zl}\p{Zp}]/gu, '').replace(/\s+/g, ' ').trim(), newId = () => 'my-' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
+const taken = n => allLooks().some(l => l.name.toLowerCase() === n.toLowerCase()), freshName = n => { if (!taken(n)) return n; const b = n.replace(/ \d+$/, ''); for (let i = 2; ; i++) { const t = [...b].slice(0, 15).join('').trim() + ' ' + i; if (!taken(t)) return t; } };
+const NAMES = { film: ['Amber Velvet Dusty Honey Lemon Faded Copper Peach Silver Tender Salt Paper', 'Sunday Motel Orchard Matinee Balcony Postcard August Harbour Pocket Lido Porch Cinema'], tape: ['Plastic Velvet Late Neon Soft Rental Static Basement Sugar Satin Lazy Beige', 'Wedding Sitcom Arcade Curfew Aerobics Garage Rerun Disco Karaoke Mall Snowday Cartoon'], digi: ['Pocket Frosty Chrome Bubble Mini Cyber Pixel Candy Icy Tiny Glossy Party', 'Upload Flash Ringtone Holiday Locker Mirror Weekend Toast Selfie Lagoon Battery Glitter'], bend: ['Rogue Molten Liquid Feral Toxic Broken Solar Haunted Fizzy Crooked Hot Wild', 'Solder Circuit Parrot Lava Ribbon Prism Lizard Jam Socket Comet Magma Wire'], vbend: ['Melted Wobbly Haunted Acid Purple Drunk Velvet Loose Ghost Electric Runaway Crooked', 'Sync Broadcast Raster Weather Burst Mixer Feedback Channel Antenna Phantom Signal Scanline'] };
+function funName(f) { const [a, b] = (NAMES[f] || NAMES.film).map(s => s.split(' ')), one = l => l[Math.floor(Math.random() * l.length)]; for (let i = 0; i < 20; i++) { const n = `${one(a)} ${one(b)}`; if (!taken(n)) return n; } return freshName(`${one(a)} ${one(b)}`); }
+const nameBox = () => h('input', { type: 'text', maxlength: 18, value: isMine(base()) ? base().name : [...cleanName(guest === base() ? guest.name : funName(S.kind))].slice(0, 18).join(''), 'aria-label': 'Name for your look', autocomplete: 'off', autocorrect: 'off', spellcheck: 'false', enterkeyhint: 'done', onfocus: e => e.target.select() });
+function saveLook(name, over) { // over: replace my own look instead of adding one
+  const cur = base(), n = [...cleanName(name)].slice(0, 18).join('') || 'My look', params = structuredClone(tuned(cur).params); let l;
+  if (over && isMine(cur)) { l = cur; l.name = n; l.params = params; }
+  else { const src = cur.from ? allLooks().find(x => x.id === cur.from) : cur; l = { id: newId(), family: cur.family, name: freshName(n), blurb: src && src !== guest ? `Your own, made from ${src.name}.` : 'A look someone shared.', params, from: cur.from || (guest === cur ? '' : cur.id), ...(cur.aspect && { aspect: cur.aspect }) }; S.mine.push(l); }
+  delete S.tweaks[cur.id]; if (guest === cur) guest = null; S.look[l.family] = l.id; keep(); apply(); play('click'); buzz(10); return l;
+}
+
+// ---------- sharing ----------
+// A look as plain text: version, kind, starting look, shape, settings, wires, name. Settings left at normal are not written.
+function codeOf(l) {
+  const p = tuned(l).params, esc = v => encodeURIComponent(String(v)).replace(/[~,:!'()*]/g, c => '%' + c.charCodeAt(0).toString(16)), kv = controlsOf(l.family).filter(c => p[c.key] !== undefined && p[c.key] !== c.def).map(c => `${c.key}:${c.options ? esc(p[c.key]) : snap(c, +p[c.key])}`);
+  const w = (p.wires || []).map(w => l.family === 'bend' ? `${w.op}.${w.a}.${w.b}` : `${w.a}.${w.b}.${Math.round(w.amt * 100)}`); let n; try { n = esc(cleanName(l.name)); } catch { n = 'Shared%20look'; }
+  return ['1', l.family, esc(l.from || (isMine(l) ? '' : l.id)), (l.aspect || '').replace(':', 'x'), kv.join(','), w.join(','), n].join('~');
+}
+// Anything may be pasted here, so only what the engines know gets through, inside its limits.
+function readLook(t) {
+  const m = /1~[^\s"'<>]+/.exec(String(t).slice(0, 8000).replace(/%7E/gi, '~').replace(/%2C/gi, ',').replace(/%3A/gi, ':')); if (!m) return null; const q = m[0].split('~'); if (q.length < 7) return null;
+  const un = s => { try { return decodeURIComponent(s); } catch { return ''; } }, [, f, from, asp, kv, ws] = q, nm = q.slice(6).join('~'); /* a name may hold the mark itself */ if (!FAMS.includes(f) || !IC.engines[f]) return null;
+  const params = {}; for (const s of kv.split(',').slice(0, 200)) { const i = s.indexOf(':'), c = i > 0 && controlsOf(f).find(c => c.key === s.slice(0, i)), v = un(s.slice(i + 1)); if (!c) continue; if (c.options) { const o = c.options.find(o => String(o[0]) === v); if (o) params[c.key] = o[0]; } else if (v !== '' && Number.isFinite(+v)) params[c.key] = snap(c, +v); }
+  if (bentFam(f)) params.wires = goodWires(f, ws.split(',').slice(0, 40).map(s => { const [x, y, z = ''] = s.split('.'); return f === 'bend' ? { op: x, a: y ? +y : NaN, b: z ? +z : NaN } : { a: x, b: y, amt: z ? +z / 100 : NaN }; }));
+  const src = IC.looks.find(l => l.id === un(from) && l.family === f), aspect = asp.replace('x', ':'), name = [...cleanName(un(nm))].slice(0, 24).join('').trim() || 'Shared look';
+  return { id: 'guest', family: f, name, blurb: src ? `Shared, made from ${src.name}.` : 'A shared look.', params, ...(src && { from: src.id }), ...(['3:4', '4:3', '1:1', '9:16', '16:9', '2:3', '3:2'].includes(aspect) && { aspect }) };
+}
+const linkOf = l => location.href.split('#')[0] + '#look=' + codeOf(l);
+async function share(l) {
+  const url = linkOf(l); play('click'); if (navigator.share) try { await navigator.share({ title: `${l.name}, a look for iCamera`, url }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(url); toast(`Link to ${l.name} copied. Send it to anyone.`); } catch { if (sheet) closeSheet(); if (!openSheet('setup')) return; const inp = h('input', { type: 'text', readonly: true, value: url, 'aria-label': 'Link to this look', onfocus: e => e.target.select() }); $('setup').replaceChildren(h('div.plate.metal', null, h('div.sheethead', null, h('h2', null, `Share ${l.name}`), closeBtn(closeSheet)), h('div.namer', null, inp), h('p', null, 'Copy this link and send it. Whoever opens it can try the look and keep it.'))); inp.focus(); }
+}
+function dropGuest() { if (!guest) return; delete S.tweaks.guest; guest = null; }
+function tryGuest(l) { if (recording) return toast('Stop the recording first.'); closeBay(); dropGuest(); delete S.tweaks.guest; guest = l; setKind(l.family); toast(`${l.name} is ready to try. Keep it, or turn it away.`); }
+$('g-no').onclick = () => { const f = S.kind; dropGuest(); play('click'); setKind(f, true); }; $('g-yes').onclick = () => { if (!guest) return; const l = saveLook(guest.name, false); drawWheel(); toast(`${l.name} is yours now. Find it under Mine.`); };
+function fromHash() { if (!location.hash.startsWith('#look=')) return; const l = readLook(location.hash); try { history.replaceState(null, '', location.pathname + location.search); } catch {} if (sheet) closeSheet(); l ? tryGuest(l) : toast('That shared look could not be read. Part of the link may be missing.', 6000); }
+addEventListener('hashchange', fromHash);
+
+// ---------- look maker ----------
+// One session starts from the look that is on, and every step can be undone.
+let M = null, tileRun = 0, covering = false, peeking = false;
+const curParams = () => fullOf(base()), sig = p => JSON.stringify(Object.entries(p).sort((a, b) => a[0] < b[0] ? -1 : 1)), copyP = p => structuredClone(p);
+const macrosOf = f => { const m = IC.engines[f].macros; return m && m.length ? m : controlsOf(f).filter(c => !c.options).slice(0, 6).map(c => ({ key: c.key, label: c.label, less: 'Less', more: 'More', params: { [c.key]: [c.min, c.max] } })); };
+// Each macro moves its knobs from where the look stands toward their far ends.
+function macroOn(p, pos, f) {
+  const o = { ...p }, cs = controlsOf(f); for (const m of macrosOf(f)) { const t = pos[m.key]; if (!t) continue; for (const k in m.params) { const c = cs.find(c => c.key === k && !c.options), [lo, hi] = m.params[k], to = t > 0 ? hi : lo; if (!c || typeof to !== 'number' || typeof p[k] !== 'number') continue; const d = to - p[k]; if (typeof lo === 'number' && typeof hi === 'number' && d * (hi - lo) * t < 0) continue; /* already past that end */ o[k] = clamp(o[k] + d * Math.abs(t), c.min, c.max); } }
+  for (const c of cs) if (!c.options && o[c.key] !== p[c.key]) o[c.key] = snap(c, o[c.key]); return o;
+}
+const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) * 1.15, some = a => a[Math.floor(Math.random() * a.length)];
+function mutateWires(list, f, wild) {
+  const E = IC.engines[f], w = structuredClone(list || []), pins = f === 'bend' ? null : E.board || { outs: [], ins: [] }, extra = () => { const r = E.random ? E.random(Math.random).wires || [] : []; return r.length ? [some(r)] : []; };
+  for (const x of w) if (Math.random() < .35 + .4 * wild) { if (f === 'bend') { const k = some(['a', 'b']); x[k] = clamp(x[k] + some([-2, -1, 1, 2]), 3, 11); if (x.a === x.b && x.op === 'short') x.a = Math.max(0, x.b - 1); if (x.op === 'cut') x.a = x.b; if (Math.random() < wild * .4) x.op = some(['short', 'jumper', 'invert']); } else { x.amt = clamp(+(x.amt + gauss() * (.3 + wild)).toFixed(2), -1, 1); if (Math.random() < wild * .5) { if (Math.random() < .5) x.a = some(pins.outs).key; else x.b = some(pins.ins).key; } } }
+  if (w.length > 1 && Math.random() < .2) w.splice(Math.floor(Math.random() * w.length), 1); if (w.length < 4 && Math.random() < .25 + .4 * wild) w.push(...extra()); const seen = new Set(); return w.filter(x => { const k = [x.op, x.a, x.b].join(); return seen.has(k) ? false : seen.add(k); }).slice(0, 8);
+}
+function mutate(p, f, wild, n) { // the first two only turn the big knobs, the rest reach deeper or borrow from a relative
+  const pos = {}, ms = macrosOf(f); for (const m of ms) if (Math.random() < .4 + .35 * wild) pos[m.key] = clamp(gauss() * (.5 + 1.1 * wild), -1, 1); if (!Object.keys(pos).length) pos[some(ms).key] = some([-1, 1]) * (.35 + .5 * wild); let q = macroOn(p, pos, f); const cs = controlsOf(f), nums = cs.filter(c => !c.options);
+  if (n > 1) for (let i = 1 + Math.floor(Math.random() * (2 + 4 * wild)); i--;) { const c = some(nums), k = /^(ev|exposure|gain|mp|lines|jpeg|black|bright)/i.test(c.key) ? .35 : 1; q[c.key] = snap(c, q[c.key] + gauss() * (c.max - c.min) * (.06 + .32 * wild) * k); }
+  if (n === 3 || n === 5 || Math.random() < wild * .3) { const kin = looksIn(f).filter(l => l.id !== base().id); if (kin.length) { const o = fullOf(some(kin)), near = .25 + .5 * wild; for (const c of cs) if (Math.random() < near) q[c.key] = c.options ? (Math.random() < .35 + wild * .5 ? o[c.key] : q[c.key]) : snap(c, q[c.key] + (o[c.key] - q[c.key]) * (.4 + .6 * Math.random())); if (bentFam(f) && Math.random() < wild && o.wires && o.wires.length) q.wires = o.wires; } }
+  if (bentFam(f)) q.wires = mutateWires(q.wires, f, n < 2 ? wild * .5 : wild); return q;
+}
+// Between two looks: knobs glide, switches flip one after another, cables fade from one set to the other.
+function blend(a, b, t, f) {
+  const o = {}, cs = controlsOf(f), sw = cs.filter(c => c.options && a[c.key] !== b[c.key]); for (const c of cs) { const i = sw.indexOf(c); o[c.key] = c.options ? t >= (i === 0 ? .5 : .32 + .36 * ((i * .618) % 1)) ? b[c.key] : a[c.key] : t <= 0 ? a[c.key] : t >= 1 ? b[c.key] : snap(c, a[c.key] + (b[c.key] - a[c.key]) * t); }
+  for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) if (!(k in o) && k !== 'wires') o[k] = t < .5 ? a[k] : b[k];
+  if (bentFam(f)) { const A = a.wires || [], B = b.wires || []; if (t <= 0 || t >= 1) o.wires = copyP(t <= 0 ? A : B); else if (f === 'bend') { const seen = new Set(); o.wires = [...A.slice(0, Math.round(A.length * (1 - t))), ...B.slice(0, Math.round(B.length * t))].filter(x => { const k = [x.op, x.a, x.b].join(); return seen.has(k) ? false : seen.add(k); }); }
+    else { const m = new Map(); for (const [l, k] of [[A, 1 - t], [B, t]]) for (const w of l) { const id = w.a + '>' + w.b, x = m.get(id) || { a: w.a, b: w.b, amt: 0 }; x.amt += w.amt * Math.sin(k * Math.PI / 2); m.set(id, x); } o.wires = [...m.values()].map(w => ({ ...w, amt: clamp(+w.amt.toFixed(2), -1, 1) })).filter(w => Math.abs(w.amt) > .02).sort((x, y) => Math.abs(y.amt) - Math.abs(x.amt)).slice(0, 8); } }
+  return o;
+}
+function peek(on) { if (peeking === on) return; peeking = on; if (!on) return apply(); try { pipe && pipe.setLook({ ...look, params: M.start }); } catch (e) { fault(e); } if (review) { shotImg.hidden = true; review.dirty = true; } }
+// The small pictures are drawn on the same graphics canvas as the viewfinder, so the last live picture covers it meanwhile.
+async function tileOf(src, l, run) {
+  while (pipe.busy() || working || exposing || recording || recStarting) { await wait(50); if (run !== tileRun) return null; } const own = !freezeOn && shotImg.hidden, w = view.width, ht = view.height; if (own) { freeze.width = w; freeze.height = ht; try { freeze.getContext('2d').drawImage(view, 0, 0); } catch {} freeze.hidden = false; freezeOn = covering = true; } pipe.lock(true);
+  try { const o = await pipe.shoot(src, { look: { ...l, aspect: '1:1' }, seed: 77 }), c = canvasOf(240, 240), x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(o, 0, 0, 240, 240); drop(o); return c; }
+  finally { if (review) review.dirty = true; if (own) { const t0 = performance.now(); while (performance.now() - t0 < 450 && (view.width !== w || view.height !== ht)) await new Promise(r => requestAnimationFrame(r)); covering = false; letGo(); } if (!recording) pipe.lock(false); }
+}
+const tiny = canvasOf(16, 16), tinyX = tiny.getContext('2d', { willReadFrequently: true }); function glance(c) { tinyX.drawImage(c, 0, 0, 16, 16); const d = tinyX.getImageData(0, 0, 16, 16).data, o = []; for (let i = 0; i < d.length; i++) if (i % 4 < 3) o.push(d[i]); return o; }
+const apart = (a, b) => a.reduce((s, v, i) => s + Math.abs(v - b[i]), 0) / a.length, flat = a => { const m = a.reduce((s, v) => s + v, 0) / a.length; return m < 7 || m > 249 || a.reduce((s, v) => s + Math.abs(v - m), 0) / a.length < 5; };
+async function stillNow() { // the live picture, or the last photo, or a drawn scene
+  const f = frameNow(); if (f) return f; try { const l = (await IC.Roll.list()).find(m => m.kind !== 'video'), it = l && await IC.Roll.get(l.id); if (it && it.original) { const c = await decode(it.original), o = squareOf(c); drop(c); return o; } } catch {}
+  const c = canvasOf(320, 320), x = c.getContext('2d'), g = x.createLinearGradient(0, 0, 0, 210); g.addColorStop(0, '#5b86b8'); g.addColorStop(1, '#f3cf9c'); x.fillStyle = g; x.fillRect(0, 0, 320, 320); x.fillStyle = '#fff3d0'; x.beginPath(); x.arc(225, 120, 26, 0, 7); x.fill(); x.fillStyle = '#6d7f72'; x.beginPath(); x.moveTo(0, 190); x.lineTo(90, 120); x.lineTo(170, 200); x.lineTo(250, 150); x.lineTo(320, 200); x.lineTo(320, 320); x.lineTo(0, 320); x.fill(); x.fillStyle = '#3e5a34'; x.fillRect(0, 232, 320, 88); x.fillStyle = '#c23b2c'; x.fillRect(60, 190, 80, 66); x.fillStyle = '#e8dcc4'; x.fillRect(78, 208, 20, 22); return c;
+}
+
+function openMake(anim) {
+  if (recording) return toast('Stop the recording first.'); if (!pipe) return toast(engineErr, 6000);
+  once('--crinkle', () => tile(320, 320, pebbled(7, 42, .25))); const b = base(), fam = b.family, now = curParams();
+  if (!M || M.id !== b.id || M.look !== b) M = { id: b.id, look: b, start: now, hist: [], tab: (M && M.tab) || 'tune', wild: M ? M.wild : .4, base: now, pos: {}, kids: null, gen: 1, a: now, b: '', t: 0, thumbs: new Map() }; else if (sig(M.last) !== sig(now)) { M.hist.push({ ...M, params: M.last }); Object.assign(M, { base: now, pos: {}, kids: null, a: now, b: '', t: 0 }); } M.last = now; if (anim && M.kids) for (const k of M.kids) k.pic = null; // same variations, but of what the camera sees now
+  bayStart('make', 'maker', anim); tileRun++;
+  const m = M, help = h('span'), tell = t => { help.textContent = t; }, stage = h('div.mk'), own = isMine(b), inp = nameBox(); if (m.name) inp.value = m.name; else m.name = inp.value; inp.oninput = () => { m.name = inp.value; };
+  const push = () => { m.hist.push({ params: m.last, base: m.base, pos: { ...m.pos }, kids: m.kids, gen: m.gen, a: m.a, b: m.b, t: m.t, tab: m.tab }); if (m.hist.length > 60) m.hist.shift(); if (m.hist.length > 6) m.hist[m.hist.length - 7].kids = null; mark(); }, put = p => { m.last = copyP(p); putParams(p); mark(); };
+  const save = over => { const l = saveLook(inp.value, over); M = null; closeBay(); lcdSay('Saved', 900); toast(over ? `${l.name} is updated.` : `${l.name} is saved. Find it on the wheel and under Mine.`); };
+  const undo = h('button.tag', { 'aria-label': 'Undo', onclick: () => { const s = m.hist.pop(); if (!s) return; play('click'); const { params, ...r } = s; Object.assign(m, r); m.last = copyP(params); putParams(params); show(); mark(); } }, h('span', null, icon('undo'), h('em', null, 'Undo')));
+  const before = h('button.tag', { 'aria-label': 'Hold to see the starting look' }, h('span', null, icon('compare'), h('em', null, 'Before'))); { const on = e => { if (e.pointerId !== undefined) before.setPointerCapture(e.pointerId); before.classList.add('hold'); peek(true); }, off = () => { before.classList.remove('hold'); peek(false); }; before.onpointerdown = on; before.onpointerup = before.onpointercancel = off; before.onkeydown = e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); on(e); } }; before.onkeyup = before.onblur = off; }
+  const mark = () => { undo.disabled = !m.hist.length; before.disabled = sig(m.last) === sig(m.start); };
+  const TABS = { tune: ['Tune', tune], breed: ['Breed', breed], mix: ['Mix', mix] }, tabs = h('div.modes', { role: 'tablist' }, Object.entries(TABS).map(([k, [t]]) => h('button', { role: 'tab', 'data-k': k, onclick: () => { if (m.tab === k) return; m.tab = k; play('click'); show(); } }, t)));
+  const foot = h('div.help', null, help, h('button.tag', { onclick: () => share({ ...tuned(base()), name: cleanName(inp.value) || b.name }), 'aria-label': 'Share this look' }, h('span', null, icon('share'), 'Share')), h('button.tag', { onclick: () => { openBay(); play('click'); } }, h('span', null, 'All knobs')));
+  const form = h('form.bayhead', { onsubmit: e => { e.preventDefault(); save(own); } }, inp, own && h('button.tag', { onclick: () => save(false), 'aria-label': 'Save as a new look' }, h('span', null, 'As new')), h('button.tag.warm', null, h('span', null, own ? 'Update' : 'Save')), closeBtn(closeBay)); form.children[own ? 2 : 1].type = 'submit';
+  bay.replaceChildren(form, h('div.modebar', null, tabs, undo, before), stage, foot);
+
+  function show() { tileRun++; for (const x of tabs.children) x.setAttribute('aria-selected', x.dataset.k === m.tab); stage.className = 'mk ' + m.tab; TABS[m.tab][1](); mark(); }
+  function tune() {
+    if (sig(macroOn(m.base, m.pos, fam)) !== sig(m.last)) { m.base = m.last; m.pos = {}; } tell('Slide up or down. Double tap to centre.');
+    stage.replaceChildren(h('div.eqs', null, macrosOf(fam).slice(0, 8).map(k => fader(k, m.pos[k.key] || 0, push, t => { m.pos = { ...m.pos, [k.key]: t }; put(macroOn(m.base, m.pos, fam)); }))));
+  }
+  function breed() {
+    tell('Tap your favourite. The next six grow from it.'); const grid = h('div.kids'), wild = h('input.fad', { type: 'range', min: 0, max: 1, step: .02, 'aria-label': 'How wild', oninput: () => { m.wild = +wild.value; }, onchange: () => { push(); m.kids = null; litter(); } }); wild.value = m.wild;
+    stage.replaceChildren(grid, h('div.wild', null, h('b', null, 'Tame'), wild, h('b', null, 'Wild'), h('button.tag', { 'aria-label': 'Six new ones', onclick: () => { push(); play('dial'); m.kids = null; litter(); } }, h('span', null, icon('dice'), 'New six')))); litter();
+    function litter() {
+      const run = ++tileRun; if (!m.kids) m.kids = Array.from({ length: 6 }, (_, n) => ({ n, p: mutate(m.last, fam, m.wild, n), pic: null })); const parent = m.last;
+      grid.replaceChildren(...m.kids.map((k, i) => { const e = k.el = h('button.kid', { 'aria-label': `Variation ${i + 1}`, onclick: () => { if (run !== tileRun) return; play('shutter'); buzz(12); push(); e.classList.add('won'); put(k.p); m.kids = null; m.gen++; const r = ++tileRun; setTimeout(() => { if (r === tileRun && m === M && m.tab === 'breed') litter(); }, 260); } }, k.pic || h('i')); return e; }));
+      if (m.kids.every(k => k.pic)) return; (async () => { const src = await stillNow(), l = { ...tuned(b) }; let mum = null; const old = [];
+        try { if (run !== tileRun) return; const c = await tileOf(src, { ...l, params: parent }, run); if (!c) return; mum = glance(c); drop(c); } catch (e) { console.warn(e); }
+        for (const k of m.kids || []) { if (k.pic) continue; for (let go = 0; go < 3; go++) { if (run !== tileRun) return; let c; try { c = await tileOf(src, { ...l, params: k.p }, run); } catch (e) { console.warn(e); } if (run !== tileRun) return c && drop(c); const g = c && glance(c); if (go < 2 && (!g || flat(g) && !(mum && flat(mum)) || (mum && apart(g, mum) < 3 + 5 * m.wild) || old.some(o => apart(g, o) < 3))) { if (c) drop(c); k.p = mutate(parent, fam, Math.min(1, m.wild + .15 * go), k.n); await wait(40); continue; } if (c) { old.push(g); k.pic = c; k.el.replaceChildren(c); } break; } await wait(90); } })();
+    }
+  }
+  function mix() {
+    const kin = looksIn(fam).filter(l => l.id !== b.id); if (m.b && sig(blend(m.a, fullOf(kin.find(l => l.id === m.b) || b), m.t, fam)) !== sig(m.last)) m.b = ''; if (!m.b) { m.a = m.last; m.t = 0; } let B = m.b && fullOf(kin.find(l => l.id === m.b)), held = false; const run = tileRun;
+    tell(m.b ? 'Slide between the two looks.' : 'Pick a second look to mix in.'); const right = h('b'), sl = h('input.fad.big', { type: 'range', min: 0, max: 1, step: .01, 'aria-label': 'Mix', oninput: () => { if (!held) { held = true; push(); } m.t = +sl.value; put(blend(m.a, B, m.t, fam)); }, onchange: () => { held = false; play('click'); } }), list = h('div.kin.hs', { role: 'radiogroup', 'aria-label': 'Second look' });
+    const lab = () => { const l = kin.find(l => l.id === m.b); right.textContent = l ? l.name : 'Pick one'; sl.disabled = !l; sl.value = m.t; for (const x of list.children) x.setAttribute('aria-checked', x.look.id === m.b); }, seen = new Set(); let on = false, src = null;
+    const next = async () => { if (on) return; on = true; src = src || await stillNow(); while (seen.size && run === tileRun) { const e = seen.values().next().value; seen.delete(e); io.unobserve(e); try { let c = m.thumbs.get(e.look.id); if (!c) { c = await tileOf(src, tuned(e.look), run); if (!c) break; m.thumbs.set(e.look.id, c); } e.firstChild.replaceChildren(c); } catch (x) { console.warn(x); } await wait(90); } on = false; };
+    const io = new IntersectionObserver(es => { for (const e of es) e.isIntersecting ? seen.add(e.target) : seen.delete(e.target); next(); }, { root: list, rootMargin: '0px 90px' });
+    list.append(...kin.map(l => { const e = h('button', { role: 'radio', onclick: () => { push(); play('dial'); buzz(8); if (m.b && m.t >= 1) m.a = m.last; m.b = l.id; B = fullOf(l); m.t = .5; put(blend(m.a, B, m.t, fam)); lab(); tell('Slide between the two looks.'); } }, h('span', null, h('i')), h('small', null, l.name)); e.look = l; io.observe(e); return e; }));
+    stage.replaceChildren(list, h('div.xf', null, h('b', null, 'Your look'), right, sl)); lab(); const cur = [...list.children].find(e => e.look.id === m.b); if (cur) list.scrollLeft = cur.offsetLeft - 120;
+  }
+  show(); if (anim) lidOff();
+}
+// A mixing desk slider with a notch in the middle.
+function fader(k, t, begin, set) {
+  const slot = h('div.slot2', { role: 'slider', tabindex: 0, 'aria-label': k.label, 'aria-valuemin': -100, 'aria-valuemax': 100 }, h('i.lit'), h('i.capf')), el = h('div.eq', null, h('small', null, k.more || 'More'), slot, h('small', null, k.less || 'Less'), h('b' + (k.label.includes(' ') ? '.two' : ''), null, k.label));
+  const paint = () => { slot.style.setProperty('--t', t); slot.setAttribute('aria-valuenow', Math.round(t * 100)); slot.setAttribute('aria-valuetext', !t ? 'untouched' : `${Math.round(Math.abs(t) * 100)}% ${t > 0 ? k.more || 'more' : k.less || 'less'}`); slot.classList.toggle('moved', !!t); }; paint();
+  let id = null, y = 0, raw = 0, tap = 0, far = 0, begun = false; const go = v => { v = clamp(v, -1, 1); if (Math.abs(v) < .05) v = 0; v = +v.toFixed(2); if (v === t) return; if (!begun) { begun = true; begin(); } if (!v || Math.round(v * 8) !== Math.round(t * 8)) play('dial'); if (!v) buzz(6); t = v; paint(); set(t); };
+  slot.addEventListener('pointerdown', e => { e.preventDefault(); slot.focus({ preventScroll: true }); id = e.pointerId; slot.setPointerCapture(id); y = e.clientY; raw = t; far = 0; begun = false; slot.classList.add('grab'); });
+  slot.addEventListener('pointermove', e => { if (e.pointerId !== id) return; const d = y - e.clientY; y = e.clientY; far += Math.abs(d); raw = clamp(raw + d * 2 / Math.max(60, slot.clientHeight - 30), -1, 1); go(raw); });
+  const up = e => { if (e.pointerId !== id) return; id = null; slot.classList.remove('grab'); if (far < 5 && e.type === 'pointerup') { const n = performance.now(); if (n - tap < 350) { begun = false; go(0); } tap = n; } }; slot.addEventListener('pointerup', up); slot.addEventListener('pointercancel', up);
+  slot.onkeydown = e => { const d = { ArrowUp: .05, ArrowRight: .05, ArrowDown: -.05, ArrowLeft: -.05, PageUp: .25, PageDown: -.25 }[e.key]; begun = false; if (d) go(Math.abs(t + d) < .051 && t ? 0 : t ? t + d : d * 1.2); else if (e.key === 'Home') go(-1); else if (e.key === 'End') go(1); else if (e.key === 'Delete' || e.key === 'Backspace') go(0); else return; e.preventDefault(); }; return el;
+}
+
 // ---------- settings plate ----------
 $('b-setup').onclick = () => {
   if (!openSheet('setup')) return; const row = (k, t, d, f) => { const b = h('button.row', { role: 'switch', 'aria-checked': !!S[k], onclick: () => { S[k] = !S[k]; b.setAttribute('aria-checked', S[k]); f && f(); play('click'); paintLcd(); keep(); } }, h('span', null, h('b', null, t), h('small', null, d)), h('i')); return b; };
@@ -412,7 +677,7 @@ async function openView(i) {
   let aim = false; const scopeOff = () => { aim = false; stage.classList.remove('aim'); micro.hidden = true; info.textContent = line; };
   const tools = h('div.tools', null, tool('save', 'Save', async () => { let r; try { r = await IC.save(it.blob, name); } catch { r = 'hold'; } if (r === 'hold') info.textContent = `Press and hold the ${isV ? 'video' : 'picture'}, then choose Save to Photos.`; else if (r === 'saved') toast('Saved.'); else if (r === 'shared') toast('Done.'); }), cmp,
     !isV && it.original && tool('again', 'Redevelop', async e => { const b = e.currentTarget; b.disabled = true; let c; try { c = await decode(it.original); } catch { b.disabled = false; return toast('The original could not be read.'); }
-      if (sheet !== $('roll') || viewing !== v) return drop(c); closeSheet(); if (!openSheet('book')) return drop(c); const l0 = it.look || {}; bookTab = looksIn(l0.family).length ? l0.family : S.kind;
+      if (sheet !== $('roll') || viewing !== v) return drop(c); closeSheet(); if (!openSheet('book')) return drop(c); const l0 = it.look || {}; bookTab = dialOf(looksIn(l0.family).length ? l0.family : S.kind); bookSub = bentFam(l0.family) ? l0.family : '';
       choosing = { pic: c, id: l0.id, done: async l => { try { if (openSheet('roll')) { await openView(Math.max(0, rollList.findIndex(m => m.id === it.id))); if (l) await redevelop(c, when.getTime(), tuned(l)); } } catch (x) { console.error(x); toast('That did not develop. Try again.'); } drop(c); } }; book(); }, { 'aria-label': 'Develop again with another look' }),
     film && tool('loupe', 'Grain', async () => { if (aim) return scopeOff(); aim = true; stage.classList.add('aim'); info.textContent = 'Tap a spot on the picture to see its crystals.'; if (!v.canvas) try { v.canvas = await decode(it.original); } catch { scopeOff(); } }),
     tool('bin', 'Delete', () => { play('click'); const ask = h('div.ask', null, h('span', { style: 'width:100%;text-align:center' }, `Delete this ${isV ? 'video' : 'photo'}? It cannot be brought back.`), h('button.tag', { onclick: () => ask.replaceWith(tools) }, h('span', null, 'Keep it')), h('button.tag.hot', { onclick: async () => { try { await IC.Roll.remove(it.id); } catch { toast('It could not be deleted.'); return; } trayLast(); rollList = rollList.filter(m => m.id !== it.id); rollList.length ? openView(Math.min(i, rollList.length - 1)) : closeView(true); } }, h('span', null, 'Delete'))); tools.replaceWith(ask); ask.querySelector('button').focus(); }));
@@ -430,15 +695,15 @@ function crystals(cv, r) { // developed crystals leave dye clouds, or silver in 
 // ---------- page manners ----------
 for (const n of ['gesturestart', 'gesturechange']) document.addEventListener(n, e => e.preventDefault(), { passive: false });
 document.addEventListener('contextmenu', e => { if (!e.target.closest('.stage img,.stage video,#shot,input')) e.preventDefault(); });
-document.addEventListener('touchmove', e => { if (!e.target.closest('.cards,.table,.bayscroll,.plate,input')) e.preventDefault(); }, { passive: false });
+document.addEventListener('touchmove', e => { if (!e.target.closest('.cards,.table,.bayscroll,.plate,.hs,input')) e.preventDefault(); }, { passive: false });
 let sizeT = 0; const resized = () => { clearTimeout(sizeT); sizeT = setTimeout(() => { apply(); drawWheel(); if (bayOpen) bay.querySelectorAll('.win canvas').forEach(c => c.paint()); }, 60); }; addEventListener('resize', resized); land.addEventListener('change', resized);
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(paintLcd);
 
 // ---------- go ----------
 mode(); $('b-timer').setAttribute('aria-pressed', !!S.timer); $('b-shape').setAttribute('aria-pressed', S.shape !== 'auto');
 if (!base()) { const f = KINDS.find(k => looksIn(k[0]).length); if (f) S.kind = f[0]; }
-if (base()) { setKind(S.kind, true); trayLast(); loop(); switchOn(); } else setPower('off', 'The looks could not be loaded. Reload the page.');
+if (base()) { setKind(S.kind, true); fromHash(); trayLast(); loop(); switchOn(); } else setPower('off', 'The looks could not be loaded. Reload the page.');
 if (engineErr) toast(engineErr, 8000);
 try { if ('serviceWorker' in navigator && location.protocol === 'https:' && window.top === window) navigator.serviceWorker.register('sw.js').catch(() => {}); } catch {}
-IC.ui = { state: S, pipe };
+IC.ui = { state: S, pipe, codeOf, readLook, mutate, blend, macroOn, fullOf }; // the last six are here for tests
 }
