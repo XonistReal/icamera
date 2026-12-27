@@ -451,12 +451,14 @@ async function book(anim) {
   function go(m, a, fresh, replace) { if (!fresh && !replace) { store(); trail.push([mode, arg, tray.scrollTop]); } mode = m; arg = a; fill(); if (!fresh || m !== 'shelves') tray.scrollTop = 0; }
   libBack = () => { if (plate.shut) { plate.shut(); return true; } const t = trail.pop(); if (!t && mode === 'shelves') return false; [mode, arg] = t || ['shelves', null]; if (mode !== 'find') find.value = ''; else find.value = arg; wipe.hidden = !find.value; find.blur(); segsNow(); fill(); if (t && mode !== 'shelves') tray.scrollTop = t[2]; return true; };
 
+  let glided = -1e9; tray.addEventListener('scroll', () => { glided = performance.now(); }, { capture: true, passive: true });
   // One look: its window, its name, and in a search the reason it was found. Tap uses it, holding opens the plate.
   function card(l, why) {
     const b = h('button.lk' + (l === now ? '.on' : ''), { 'aria-current': l === now ? 'true' : null, 'aria-label': `${l.name}, ${benchName(l)}${S.fav.includes(l.id) ? ', favourite' : ''}` }, pane(l, io), h('b', null, l.name), why && h('small', null, why)); b.look = l; if (S.fav.includes(l.id)) b.append(h('i.fv', null, icon('star')));
-    let t = 0, at = null, held = false; const off = () => { clearTimeout(t); t = 0; b.classList.remove('press'); };
-    b.onpointerdown = e => { if (e.button) return; held = false; at = [e.clientX, e.clientY]; clearTimeout(t); b.classList.add('press'); t = setTimeout(() => { off(); held = true; buzz(14); plate(l); }, 430); }; b.onpointermove = e => { if (t && Math.hypot(e.clientX - at[0], e.clientY - at[1]) > 9) off(); }; b.onpointerup = b.onpointercancel = b.onpointerleave = off;
-    b.oncontextmenu = e => { e.preventDefault(); if (!held) { off(); held = true; plate(l); } }; b.onclick = () => { if (held) { held = false; return; } take(l); }; return b;
+    // A finger that moves is a swipe, never a tap or a hold; one that lands on a gliding list only stops it.
+    let t = 0, lit = 0, at = null, held = false, swipe = false; const off = () => { clearTimeout(t); clearTimeout(lit); t = 0; b.classList.remove('press'); };
+    b.onpointerdown = e => { if (e.button) return; off(); held = false; swipe = performance.now() - glided < 90; at = [e.clientX, e.clientY]; if (swipe) return; lit = setTimeout(() => b.classList.add('press'), 90); t = setTimeout(() => { off(); held = true; buzz(14); plate(l); }, 430); }; b.onpointermove = e => { if (at && e.buttons && Math.hypot(e.clientX - at[0], e.clientY - at[1]) > 9) { swipe = true; off(); } }; b.onpointercancel = () => { swipe = true; off(); }; b.onpointerup = b.onpointerleave = off;
+    b.oncontextmenu = e => { e.preventDefault(); if (!held) { off(); held = true; plate(l); } }; b.onclick = e => { if (e.detail && (held || swipe)) { held = swipe = false; return; } take(l); }; return b;
   }
   const take = l => { const c = choosing; choosing = null; store(); if (!c) { pick(l.id); used(l.id); } closeSheet(); if (mode !== 'shelves') P.look = ''; /* found by searching: next time the library opens at its shelf */ if (c) c.done(l); };
   // Arrow keys walk along a row or grid, so Tab only stops once in each.
