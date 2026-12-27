@@ -1,7 +1,7 @@
 // Network first, saved copy when offline or when the network stalls.
 'use strict';
-const CACHE = 'icamera-2';
-const FILES = ['./', 'index.html', 'style.css', 'js/gl.js', 'js/film.js', 'js/tape.js', 'js/vbend.js', 'js/digi.js', 'js/bend.js', 'js/bend-worker.js', 'js/capture.js', 'js/pipeline.js', 'js/ui.js', 'manifest.webmanifest', 'icon.png'];
+const CACHE = 'icamera-3';
+const FILES = ['./', 'index.html', 'style.css', 'js/gl.js', 'js/film.js', 'js/emulsion.js', 'js/tape.js', 'js/vbend.js', 'js/digi.js', 'js/bend.js', 'js/bend-worker.js', 'js/capture.js', 'js/pipeline.js', 'js/ui.js', 'manifest.webmanifest', 'icon.png'];
 // Each file on its own, so one missing file does not lose the rest.
 self.addEventListener('install', e => e.waitUntil((async () => {
   const c = await caches.open(CACHE);

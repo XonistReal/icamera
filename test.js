@@ -34,8 +34,8 @@ for (const l of looks) { valid(l.params, l.id); assert(l.blurb && l.name); asser
 for (const c of E.controls) for (const v of c.options ? c.options.map(o => o[0]) : [c.min, c.max]) run({ [c.key]: v, memx: 2, memy: 3 }, c.key + '=' + v);
 let r = 1; for (let i = 0; i < 200; i++) { const p = E.random(() => (r = (r * 16807) % 2147483647) / 2147483647); valid(p, 'random'); if (i < 40) run(p, 'random ' + JSON.stringify(p)); }
 // Knobs, simple knobs and looks of all engines agree with each other.
-for (const f of ['film', 'tape', 'vbend', 'digi']) require(`./js/${f}.js`); assert.equal(new Set(IC.looks.map(l => l.id)).size, IC.looks.length, 'unique ids'); assert.equal(new Set(IC.looks.map(l => l.name)).size, IC.looks.length, 'unique names');
-for (const f of ['film', 'tape', 'vbend', 'digi', 'bend']) {
+for (const f of ['film', 'emulsion', 'tape', 'vbend', 'digi']) require(`./js/${f}.js`); assert.equal(new Set(IC.looks.map(l => l.id)).size, IC.looks.length, 'unique ids'); assert.equal(new Set(IC.looks.map(l => l.name)).size, IC.looks.length, 'unique names');
+for (const f of ['film', 'emul', 'tape', 'vbend', 'digi', 'bend']) {
   const { controls, macros } = IC.engines[f], ctl = Object.fromEntries(controls.map(c => [c.key, c])), order = controls.map(c => c.group);
   assert(controls.every(c => c.group && c.label && c.help), f + ' groups'); assert.equal(order.filter((g, i) => g !== order[i - 1]).length, new Set(order).size, f + ' groups sit together');
   assert(macros.length >= 5 && macros.length <= 7, f + ' macro count');
@@ -47,4 +47,14 @@ for (const f of ['film', 'tape', 'vbend', 'digi', 'bend']) {
 // Simple knobs at both ends, one at a time and together, still leave a picture on every bend look.
 const turn = (l, t) => { const p = { ...l.params }; for (const m of E.macros) for (const k in m.params) { const v = t(m), a = p[k] ?? DEF[k]; if (v) p[k] = a + (m.params[k][v > 0 ? 1 : 0] - a) * Math.abs(v); } return p; };
 for (const l of looks) { run(turn(l, () => 1), l.id + ' all more'); run(turn(l, () => -1), l.id + ' all less'); }
+// Crystal film: visiting every crystal agrees with the statistics; the optics and the neutral setting hold.
+{ const { check: C, count, controls } = IC.engines.emul, print = (q, rgb) => { const L = C.light(q), X = C.chemistry(q).X, x = [0, 1, 2].map(l => X(L.M[l * 3] * rgb[0] + L.M[l * 3 + 1] * rgb[1] + L.M[l * 3 + 2] * rgb[2])); return C.reader(q).print(x).map(v => v * 255); };
+  for (const [q, e, um, n] of [[{}, .25, 12, 34], [{}, 1, 12, 34], [{}, 4, 12, 34], [{ format: 's8' }, 1, 2.2, 60], [{ push: 1.5 }, .5, 5, 45], [{ stock: 'silver3200', crystal: 2 }, 1, 9, 45], [{ stock: 'vivid50' }, 1, 12, 34]]) { const r = C.prove(q, e, um, n), m = `${JSON.stringify(q)} at ${e}: ${r.mean} ${r.sd} against ${r.wantMean} ${r.wantSd}`; assert(Math.abs(r.mean - r.wantMean) < .006, 'mean ' + m); assert(Math.abs(r.sd / r.wantSd - 1) < .09, 'spread ' + m); }
+  const n = count({}, 3, 4); assert(n > 1e10 && n < 2e10, 'crystals in a 35 mm frame: ' + n); assert(count({ crystal: 2 }, 3, 4) * 4 - n < 9);
+  const none = C.light({ backing: 'none' }), dark = C.light({ backing: 'remjet' }), blue = C.light({ backing: 'none', physics: 'mirror' }); assert(Math.abs(none.radius - 218) < 2, 'ring radius ' + none.radius); assert(none.H[0] > none.H[4] * 3 && none.H[4] > none.H[8] * 5, 'red glows first'); assert(blue.H[8] > blue.H[4] && blue.H[4] > blue.H[0] * 5, 'inverted, blue glows first'); assert(dark.H[0] < none.H[0] / 200, 'carbon backing stops it');
+  const back = C.light({ loaded: 'back' }); assert(back.M[0] > back.M[4] && back.M[6] + back.M[7] + back.M[8] < .05 * back.M[0], 'backwards, blue starves');
+  for (const c of controls.find(c => c.key === 'stock').options) { let was = -1; for (const s of [-4, -3, -2, -1, 0, 1, 2, 3]) { const v = .18 * 2 ** s, o = print({ stock: c[0] }, [v, v, v]); assert(o.every(x => x >= 0 && x <= 255) && o[1] >= was, `${c[0]} rises at ${s}: ${o}`); was = o[1]; if (c[0] !== 'warm200') assert(Math.max(...o) - Math.min(...o) < 17, `${c[0]} grey at ${s}: ${o}`); } const g = print({ stock: c[0] }, [.18, .18, .18]); assert(Math.abs(g[1] - 118) < 12, c[0] + ' mid grey ' + g); }
+  for (const l of IC.looks.filter(l => l.family === 'emul')) { const L = C.light(l.params), R = C.reader(l.params); for (const a of [L.M, L.H, L.ring, L.fog, R.lut, R.K]) assert([...a].every(Number.isFinite), l.id); } }
+// The drawing helper silently skips uniform kinds it does not know, so no shader may use one.
+for (const f of ['film', 'emulsion', 'tape', 'vbend', 'digi', 'bend', 'pipeline']) { const m = require('fs').readFileSync(`${__dirname}/js/${f}.js`, 'utf8').match(/uniform (ivec[34]|uvec\d|bvec\d|mat[24]) \w+/); assert(!m, `${f}: ${m}`); }
 console.log(`ok, ${looks.length} bend looks, ${IC.looks.length} in all`);

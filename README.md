@@ -9,6 +9,8 @@ Four kinds of camera, over 200 looks, live in the viewfinder and applied to ever
 - **Digital**: early sensors behind a colour mosaic, cheap processing and real 8x8 block compression.
 - **Bent**: a sensor, 12-bit converter, 12 data wires and memory, with faults you patch yourself. A second, analog board bends sync, colour burst and video feedback.
 
+Film has a second bench, Crystal: light goes through a real layer stack, billions of crystals catch photons and develop into dye clouds, and glow comes from light bouncing off the back of the film. Photos develop in the background, and a microscope zooms from the whole frame to single crystals. Spectra, crystal sizes and curves are plausible values, not measurements of any product.
+
 Make your own looks with a few big sliders, by breeding variations, or by mixing two, and share them as links.
 
 Everything runs on the phone. Photos are never uploaded; they stay in the browser's storage until you save them.

@@ -302,7 +302,7 @@ IC.Recorder = (() => {
 // ---------- camera roll ----------
 IC.Roll = (() => {
   const KEEP = 80, mem = new Map(); let db = null, opening = null, lastId = 0, asked = false;
-  const R = { add, list, get, remove, get persistent() { return !!db && !mem.size; } };
+  const R = { add, list, get, update, remove, get persistent() { return !!db && !mem.size; } };
   // Safari can leave an open request hanging for ever. Carry on in memory, and use the disk if it wakes up.
   function open() {
     if (db) return Promise.resolve(db); if (opening) return opening;
@@ -331,8 +331,8 @@ IC.Roll = (() => {
   const pack = async b => b instanceof Blob ? { buf: await b.arrayBuffer(), type: b.type } : b;
   const unpack = v => v && v.buf instanceof ArrayBuffer ? new Blob([v.buf], { type: v.type }) : v;
   const plain = v => { try { return v === undefined ? null : JSON.parse(JSON.stringify(v)); } catch { return null; } };
-  async function add({ blob, thumb = null, original = null, look = null, kind = 'photo', w = 0, h = 0 }) {
-    const id = lastId = Math.max(Date.now(), lastId + 1), meta = { id, time: id, kind, w, h, look: plain(look), type: blob.type, size: blob.size };
+  async function add({ blob, thumb = null, original = null, look = null, kind = 'photo', w = 0, h = 0, dev = null }) {
+    const id = lastId = Math.max(Date.now(), lastId + 1), meta = { id, time: id, kind, w, h, look: plain(look), type: blob.type, size: blob.size, ...(dev && { dev: plain(dev) }) };
     if (!asked) { asked = true; try { navigator.storage && navigator.storage.persist && navigator.storage.persist().catch(() => {}); } catch {} }
     const put = (t, b, o) => tx('readwrite', (m, d) => {
       m.put({ ...meta, thumb: t }); d.put({ id, blob: b, original: o });
@@ -353,6 +353,13 @@ IC.Roll = (() => {
   async function get(id) {
     id = +id; if (mem.has(id)) return { ...mem.get(id) };
     try { const [m, d] = await tx('readonly', (m, d, box) => { box.v = []; const a = m.get(id), b = d.get(id); a.onsuccess = () => { box.v[0] = a.result; }; b.onsuccess = () => { box.v[1] = b.result; }; }); return m && d ? { ...m, thumb: unpack(m.thumb), blob: unpack(d.blob), original: unpack(d.original) } : null; } catch { return null; }
+  }
+  // Swap in a better picture or a new note. Both halves change together or not at all; false when the entry is gone.
+  async function update(id, { blob, thumb, ...rest }) {
+    id = +id; const note = { ...plain(rest), ...(blob && { type: blob.type, size: blob.size }) };
+    if (mem.has(id)) { mem.set(id, { ...mem.get(id), ...note, ...(blob && { blob }), ...(thumb && { thumb }) }); return true; }
+    const put = (b, t) => tx('readwrite', (m, d, box) => { box.v = false; const q = m.get(id); q.onsuccess = () => { if (!q.result) return; m.put({ ...q.result, ...note, ...(t && { thumb: t }) }); box.v = true; if (b) { const r = d.get(id); r.onsuccess = () => { if (r.result) d.put({ ...r.result, blob: b }); }; } }; });
+    try { return await put(blob, thumb); } catch (e) { if (!blob && !thumb) throw e; return put(blob && await pack(blob), thumb && await pack(thumb)); }
   }
   async function remove(id) { id = +id; if (mem.delete(id)) return; await tx('readwrite', (m, d) => { m.delete(id); d.delete(id); }); }
   return R;
