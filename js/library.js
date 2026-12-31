@@ -19,6 +19,7 @@ IC.Library = (() => {
       s('strange', 'Backwards and strange', 'Loaded the wrong way, or lit by another sun'), s('reels', 'Home movies', 'Tiny frames, holes and all'), s('cinema', 'Cinema', 'Big screens and news crews'), copies],
     tape: [
       s('camcorder', 'Family camcorder', 'Birthdays, weddings and long afternoons'), s('vhs', 'VHS', 'The living room cassette'), s('eight', '8 mm tape', 'Small tapes from bags and beaches'), s('night', 'Night watch', 'Street lamps, infrared and shop cameras'),
+      s('tube81', 'Shop tape, 1981', 'Yellow walls, lilac skies, copies of copies'),
       s('broadcast', 'Broadcast', 'Studios, news vans and aerials'), s('early', 'Early reels', 'Open reels and tube cameras'), s('digital', 'Digital tape', 'The last tapes, crisp and blocky'), s('damaged', 'Damaged', 'Chewed, paused, rewound and worn out'), copies],
     digi: [
       s('early', 'Early 2000s', 'Pocket cameras and hard flash'), s('phone', 'Phone cameras', 'Folding phones with pinhead lenses'), s('webcam', 'Webcams and toys', 'Slow lines and plastic cameras'), s('night', 'Night', 'Flash, smears and restless grain'),
@@ -149,6 +150,11 @@ tape-night-street night street moody city cold dark gentle soft =9lj7g49kfjcsdjl
 tape-nightshot night scary green ghostly vivid grainy =j7qgs6bkk0jlhhp
 tape-security security crime scary street black-and-white grainy =hhj0l8goccejieh
 tape-security-colour security crime street green faded gentle grainy =gjl5j9iqgfflhhg
+# tape tube81
+tape-department-store soft glow 80s yellow nostalgic television warm
+tape-lilac-street 80s purple glow street nostalgic documentary soft
+tape-violet-copy purple soft 80s dreamy orange ghostly glow
+tape-torn-store damaged 80s glitch yellow television soft
 # tape broadcast
 tape-broadcast-tube 70s television classic =hlm7k99eijgkfig
 tape-stage-tube concert stage 80s television soft =fmnan57hkkgneii

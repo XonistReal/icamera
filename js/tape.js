@@ -39,6 +39,7 @@ var IC = globalThis.IC || (globalThis.IC = { engines: {}, looks: [] });
       R('ca', 'Colour fringing', .3, 'Red and blue focused at slightly different sizes'),
       R('barrel', 'Wide lens', 0, 'Barrel distortion of a screw-on wide lens'),
       R('spot', 'Night lamp', 0, 'Small lamp on the camera lighting only the middle'),
+      R('glare', 'Glass glare', 0, 'Light bouncing between the lens and the glass of the tube: a pale veil, a soft ring and a faint upside-down ghost of lamps'),
     ]),
     ...G('Light', [
       R('exposure', 'Exposure', 0, 'Iris offset in stops', -2, 2, .05),
@@ -49,6 +50,16 @@ var IC = globalThis.IC || (globalThis.IC = { engines: {}, looks: [] });
       R('lag', 'Tube lag', 0, 'Ghost trails left by the last frames'),
       R('halo', 'Dark halo', 0, 'Dark ring a tube draws around bright lights'),
       R('reg', 'Tube alignment', 0, 'Red, green and blue pictures not lined up'),
+    ]),
+    ...G('Three tubes', [
+      R('red', 'Red tube reach', 0, 'Early tubes hardly saw deep red: reds go dull and maroon, oranges and skin turn olive'),
+      R('btube', 'Blue tube level', 0, 'A tired blue tube turns everything yellow until a light is strong enough to fill it', -1, 1),
+      R('bcurve', 'Blue tube curve', 0, 'Blue answering light on its own curve: above zero the middle tones go yellow, below zero blue', -1, 1),
+      R('gcurve', 'Green tube curve', 0, 'Above zero the middle tones go magenta, below zero green', -1, 1),
+      R('bblack', 'Blue tube black', 0, 'Dark level of the blue tube: above zero blue shadows, below zero yellow', -1, 1),
+      R('gblack', 'Green tube black', 0, 'Dark level of the green tube: above zero green shadows, below zero purple', -1, 1),
+      R('gclip', 'Green tube limit', 0, 'Green runs out before red and blue, so bright skies and whites turn pink and lilac'),
+      R('breg', 'Blue tube shift', 0, 'The blue picture sits too far right and low: blue on one side of lamps, yellow on the other'),
     ]),
     ...G('Colour', [
       R('wb', 'White balance', .16, 'Below zero cold, above zero warm', -1, 1),
@@ -63,6 +74,8 @@ var IC = globalThis.IC || (globalThis.IC = { engines: {}, looks: [] });
       R('black', 'Black level', .02, 'Where black is cut off', -.08, .15, .005),
       R('knee', 'Highlight knee', .5, 'Low clips hard, high rolls off'),
       R('detail', 'Edge detail', .45, 'Camera sharpening with thin outlines', 0, 1.5),
+      R('outline', 'Outline width', 1, 'How far the outlines of Edge detail reach, in raster dots', 1, 4, 1),
+      R('lift', 'Raised blacks', 0, 'Black recorded too high, so shadows are grey instead of black'),
     ]),
     ...G('Tape', [
       { key: 'format', label: 'Tape format', options: formats.map(f => [f.key, f.label]), def: 'vhs', help: 'Sets the real carrier frequencies, and with them the detail, grain and colour of the tape' },
@@ -85,6 +98,7 @@ var IC = globalThis.IC || (globalThis.IC = { engines: {}, looks: [] });
     ...G('Tape deck', [
       { key: 'transport', label: 'Playing', options: [[0, 'Normal'], [1, 'Paused'], [2, 'Fast search'], [3, 'Rewind search']], def: 0, help: 'Paused and searching heads cross from track to track, leaving bars of noise' },
       R('tracking', 'Tracking error', 0, 'Head off its track: a noisy, torn band'),
+      R('tear', 'Tracking tear', 0, 'Head half on its track: a band where the colour is gone and the picture slides sideways under black dashes'),
       R('jitter', 'Line wobble', .2, 'Uneven tape speed bending the lines'),
       R('headsw', 'Head switching', .12, 'Torn lines at the bottom of the picture'),
       R('wear', 'Head wear', 0, 'Worn heads lose the highest frequencies: bright areas get noisy and detail fades'),
@@ -92,6 +106,8 @@ var IC = globalThis.IC || (globalThis.IC = { engines: {}, looks: [] });
       R('crosstalk', 'Track crosstalk', .15, 'The next track leaks in, most at slow speeds'),
       R('nr', 'Noise reduction', .22, 'The deck wipes small brightness changes, hiss and fine texture alike'),
       R('peak', 'Deck sharpness', .15, 'Boosts edges on playback, with overshoot'),
+      R('ring', 'Trailing outlines', 0, 'Analog filters answer late, so a dark line follows to the right of every bright edge'),
+      R('clean', 'Noise cleaner', 0, 'Digital box between the machines that averages over dots and frames: dark hair and walls melt into flat patches, outlines stay'),
       R('doc', 'Dropout repair', .4, 'How often a gap is filled with the line before it'),
     ]),
     ...G('Television', [
@@ -100,16 +116,17 @@ var IC = globalThis.IC || (globalThis.IC = { engines: {}, looks: [] });
       { key: 'std', label: 'Colour system', options: [[0, 'NTSC'], [1, 'PAL']], def: 0, help: 'PAL flips its colour every other line, so colour phase errors turn into weaker colour. The line count stays the same here' },
       R('ghost', 'Antenna ghost', 0, 'Faint delayed second picture'),
       R('scan', 'Scan lines', 0, 'Visible line structure on playback'),
+      R('border', 'Picture border', 0, 'A copy that starts late: a dark blue strip at the left and soft edges'),
     ]),
   ];
   const DEF = {}; for (const c of controls) DEF[c.key] = c.def;
 
   // Lens geometry and area sampling onto the raster, in linear light. Alpha: light beyond white.
   // An 8-bit picture has lost its real highlights, so near-white areas are assumed to be a few times brighter. Mostly judged by brightness, not by one strong colour, so sunlit skin does not light up.
-  const LENS = `uniform sampler2D src;uniform vec2 asp,foot,mis;uniform float barrel,ca;uniform int n;
+  const LENS = `uniform sampler2D src;uniform vec2 asp,foot,mis,misb;uniform float barrel,ca;uniform int n;
 float lin(float c){return c<.04045?c/12.92:pow((c+.055)/1.055,2.4);}
 vec2 warp(float s){vec2 d=(uv-.5)*asp;float r=dot(d,d);d*=(1.+barrel*r)/(1.+barrel)*(1.+s*(r-1.)*.5-abs(s)*.5);return d/asp+.5;}
-void main(){vec2 a=warp(ca)+mis,b=warp(0.),c=warp(-ca)-mis.yx;vec3 s=vec3(0.);float k=1./float(n);
+void main(){vec2 a=warp(ca)+mis,b=warp(0.),c=warp(-ca)-mis.yx-misb;vec3 s=vec3(0.);float k=1./float(n);
 for(int y=0;y<n;y++)for(int x=0;x<n;x++){vec2 q=((vec2(x,y)+.5)*k-.5)*foot;s+=vec3(lin(texture(src,a+q).r),lin(texture(src,b+q).g),lin(texture(src,c+q).b));}
 s*=k*k;float m=mix(max(s.r,max(s.g,s.b)),dot(s,vec3(.21,.72,.07)),.6),e=smoothstep(.74,1.,m);s*=1.+.6*e*e;o=vec4(s,e*e);}`;
   // The full guess feeds only the glow, bloom and smear; in the picture itself it would punch white dots into skin and teeth.
@@ -121,7 +138,7 @@ s*=k*k;float m=mix(max(s.r,max(s.g,s.b)),dot(s,vec3(.21,.72,.07)),.6),e=smoothst
   const METER = 'uniform sampler2D t,prev;uniform float k;void main(){vec3 s=vec3(0.);float w=0.;for(int y=0;y<12;y++)for(int x=0;x<12;x++){vec2 p=(vec2(x,y)+.5)/12.;float q=1.2-length(p-.5);s+=q*min(texture(t,p).rgb,1.);w+=q;}o=vec4(mix(texture(prev,vec2(.5)).rgb,s/w,k),1.);}';
 
   const PICKUP = IC.GLSL + `uniform sampler2D t,mid,wide,col,meter,prev;uniform vec2 asp,px;uniform vec3 wbg;
-uniform float haze,soft,corner,vig,barrel,gain,noise,expo,bloom,smear,lag,halo,spot,awb,hist,motion;uniform int sensor,seed;
+uniform float glare,haze,soft,corner,vig,barrel,gain,noise,expo,bloom,smear,lag,halo,spot,awb,hist,motion;uniform float red;uniform int sensor,seed;
 void main(){vec2 d=(uv-.5)*asp;float r2=dot(d,d),r=sqrt(r2);vec2 er=r>1e-4?d/r:vec2(1.,0.);
 // Defocus disc, stretched along the circle toward the corners (field curvature and astigmatism).
 float rad=soft*2.4+corner*8.5*pow(r,2.3);vec3 s=texture(t,uv).rgb;float w=1.;
@@ -130,6 +147,10 @@ vec3 c=s/w;vec4 m=texture(mid,uv),v=texture(wide,uv);
 c=mix(c,m.rgb*.6+v.rgb*.4,haze*.62);
 c*=1./pow(1.+vig*r2*.75,2.);if(barrel>.45)c*=1.-smoothstep(.86,1.02,r)*smoothstep(.45,.8,barrel);
 c+=bloom*m.a*(m.rgb/(dot(m.rgb,vec3(.33))+.05))*.9;
+// Faceplate reflection: tuned by eye. The ghost comes back through the middle of the lens, upside down and a little larger.
+if(glare>0.){vec4 q=texture(mid,.5-(uv-.5)*.82);c+=glare*(v.rgb*.07+v.a*max(v.rgb,0.)*vec3(.2,.16,.17)+m.a*(1.-m.a)*vec3(.16,.11,.12)+q.a*vec3(.020,.045,.042));}
+// The colour filters of the tubes overlap, so each sees part of another's light. Greys stay grey. Amounts tuned by eye.
+if(red>0.)c=mix(c,c.grr,red*vec3(.55,.11,.09));
 c*=1.-halo*.75*clamp(v.a*5.-m.a*2.5,0.,.9)*(1.-smoothstep(.35,.8,dot(c,vec3(.33))));
 if(motion>0.)for(int i=1;i<=40;i++){float f=float(i);vec4 q=texture(mid,uv+vec2(f,f*.17)*motion*.22*px)*.5+texture(t,uv+vec2(f,f*.17)*motion*.22*px)*.5;c=max(c,q.rgb*q.a*lag*exp(-f*.08)*(1.-f/41.)*.9);}
 vec3 sm=texture(col,vec2(uv.x,.5)).rgb;c+=smear*1.6*sm/(1.+9.*dot(sm,vec3(.33)));
@@ -144,22 +165,24 @@ vec3 n=gauss3(ivec2(gl_FragCoord.xy),seed);float amp=noise*.03*sqrt(max(g,1.));i
 c+=n*amp*sqrt(max(c,0.)+.016*max(g,1.));o=vec4(clamp(c,-.1,5.),1.);}`;
 
   // Camera electronics: picture curve, knee, outline circuit, then brightness and two colour signals.
-  const CAMERA = `uniform sampler2D t,prev;uniform float inter,knee,black,contrast,detail,sat,hue,shadow,shift;uniform int parity,sensor;
+  const CAMERA = `uniform sampler2D t,prev;uniform float inter,knee,black,contrast,detail,sat,hue,shadow,shift,lift,gclip;uniform vec2 tg,tc,tb;uniform int parity,sensor,tubes,ow;
 vec3 crv(vec3 x){x=max(x,0.);x=mix(x*12.92,1.055*pow(x,vec3(1./2.4))-.055,step(.0031308,x));
-vec3 k=.78+.24*(1.-exp(-max(x-.78,0.)/.2));x=mix(min(x,1.),mix(x,k,step(.78,x)),knee);x=(x-black)/(1.-black);vec3 c=clamp(x,0.,1.);return mix(x,c*c*(3.-2.*c),contrast*.8);}
+// Green and blue tube against the red one: dark level, level and curve, before the common knee.
+if(tubes==1){x.gb=tb+(1.-tb)*tg*pow(x.gb,tc);x=max(x,0.);}
+vec3 k=.78+.24*(1.-exp(-max(x-.78,0.)/.2));x=mix(min(x,1.),mix(x,k,step(.78,x)),knee);x=(x-black)/(1.-black);vec3 c=clamp(x,0.,1.);x=mix(x,c*c*(3.-2.*c),contrast*.8);if(gclip>0.){float t=1.-.3*gclip,a=t-.14;if(x.g>a)x.g=a+(t-a)*(1.-exp(-(x.g-a)/(t-a)));}return x;}
 ivec2 sz;bool other;vec3 at(ivec2 p){p=clamp(p,ivec2(0),sz-1);if(!other||inter<=0.)return crv(texelFetch(t,p,0).rgb);
 vec2 q=(vec2(p)+.5+vec2(shift,0.))/vec2(sz);return crv(mix(texelFetch(t,p,0).rgb,texture(prev,q).rgb,inter));}
 const vec3 Y=vec3(.299,.587,.114);
 void main(){sz=textureSize(t,0);ivec2 p=ivec2(gl_FragCoord.xy);other=((p.y+parity)&1)==1;vec3 c=at(p),u=at(p+ivec2(0,-1)),b=at(p+ivec2(0,1));
 // Each field adds neighbouring rows of the chip together, which softens the picture vertically.
 vec3 m=c*.6+(u+b)*.2;float y=dot(m,Y);
-float h1=dot(at(p-ivec2(1,0))+at(p+ivec2(1,0)),Y)*.5,h2=dot(at(p-ivec2(3,0))+at(p+ivec2(3,0)),Y)*.5,v2=dot(at(p-ivec2(0,2))+at(p+ivec2(0,2)),Y)*.5;
+float h1=dot(at(p-ivec2(ow,0))+at(p+ivec2(ow,0)),Y)*.5,h2=dot(at(p-ivec2(3*ow,0))+at(p+ivec2(3*ow,0)),Y)*.5,v2=dot(at(p-ivec2(0,1+ow))+at(p+ivec2(0,1+ow)),Y)*.5;
 float d=(y-h1)*.5+(y-h2)*.65+(y-v2)*.6;d=sign(d)*max(abs(d)-.012,0.);d=d/(1.+abs(d)*3.2);y+=detail*d;
 vec2 uvw=vec2(.492*(m.b-dot(m,Y)),.877*(m.r-dot(m,Y)));float cs=cos(hue),sn=sin(hue);uvw=mat2(cs,sn,-sn,cs)*uvw*sat;
 // A camera drops colour in near-black and in clipped highlights, where it would be only noise.
-uvw*=smoothstep(.0,.12,y)*(1.-.75*smoothstep(.9,1.06,y));float q=1.-clamp(y,0.,1.);uvw+=shadow*q*q*smoothstep(-.02,.2,y)*vec2(.035,.012*sign(shadow));
+uvw*=(tubes==1?smoothstep(-.06,.05,y):smoothstep(.0,.12,y))*(1.-(gclip>0.?.2:.75)*smoothstep(.9,1.06,y));float q=1.-clamp(y,0.,1.);uvw+=shadow*q*q*smoothstep(-.02,.2,y)*vec2(.035,.012*sign(shadow));
 if(sensor==2)uvw=vec2(0.);if(sensor==3)uvw=max(y,0.)*vec2(-.17,-.33)*(1.-.7*smoothstep(.72,1.05,y));
-o=vec4(clamp(y,-.08,1.12),uvw,1.);}`;
+y=mix(y,.2+.8*y,lift);o=vec4(clamp(y,-.08,1.12),uvw,1.);}`;
 
   // ---- The signal, one raster line at a time. dx, stride and widths are in samples at 4x the colour carrier. ----
   const FIELD = 'int fl(int l){return (l>>1)+(l&1);}'; // 227.5 carrier cycles a line and 525 lines: phase flips each field line and each frame
@@ -167,13 +190,16 @@ o=vec4(clamp(y,-.08,1.12),uvw,1.);}`;
   // Everything that is constant along a line, worked out once per line: four texels across.
   // 0: time shift, carrier level, noise level, colour phase  1: colour level, colour noise, phase drift along the line, level shift
   // 2: dropout start, length, kind, depth  3: crease position, crease depth, crosstalk, repaired or not
-  const LINE = IC.GLSL + `uniform float h,scale,r,jit,head,track,trackY,time,drop,rf,crease,heads,weakc,blank,hue,wear,xt,doc;uniform int seed,seg,transport,pal,direct;
+  const LINE = IC.GLSL + `uniform float h,scale,r,jit,head,track,trackY,time,drop,rf,crease,heads,weakc,blank,hue,wear,xt,doc,tear;uniform int seed,seg,transport,pal,direct;
 float g1(float x,int l,int s){float f=floor(x),k=x-f;k=k*k*(3.-2.*k);return mix(rand3(ivec2(int(f)+4096,l),s).x,rand3(ivec2(int(f)+4097,l),s).x,k)*2.-1.;}
 // Time-base error: slow drift, flutter and a little per-line shake, worst at the top where the servo settles.
 float servo(float l){return jit*scale*(1.7*g1(l/70.+time*1.3,3,11)+.9*g1(l/11.,5,seed)+.9*(rand3(ivec2(int(l),77),seed).x-.5)+jit*9.*exp(-l/(9.*scale)));}
 void main(){int c=int(gl_FragCoord.x),L=int(gl_FragCoord.y);float l=float(L),y=l/h;vec3 q=rand3(ivec2(L,77),seed);
 float dx=servo(l),fromB=(h-l)/(9.*scale*(.4+head)),hs=head>0.?1.-smoothstep(.75,1.,fromB):0.;dx+=hs*scale*(9.+34.*(1.-fromB)*(.6+.4*q.y)+4.*g1(l/2.,9,seed));
 float td=abs(y-trackY)*(1.+.5*g1(l/3.,8,seed)),tb=track*(1.-smoothstep(.03+.05*track,.05+.1*track,td));dx+=tb*scale*(26.*(y-trackY)/.1+5.*(q.z-.5));
+// Half on the track: the carrier is thin but alive in the middle of the band and dies at its rims.
+float tu=abs(y-trackY)/.1+.3*(rand3(ivec2(L>>1,79),seed).x-.5)+.16*g1(l/9.,8,seed),tn=tear*(1.-smoothstep(.86,1.08,tu)),rim=smoothstep(.45,1.,tu);dx+=tn*scale*(18.+6.*g1(l/24.,14,seed)+(1.5+7.*rim)*(q.z-.5));
+float gone=tear*((1.-smoothstep(.9,1.,tu))*.15+(y>trackY?.72:.5)*exp(-(tu-1.02)*(tu-1.02)/.08));
 float level=1.-.85*rf,bad=max(tb,hs*.75),er=(servo(l)-servo(l-2.))*.05;
 // Off-speed heads run across tracks. Between tracks there is only guard band or the other head's azimuth.
 if(transport>0){float n=transport==1?1.:transport==2?4.:6.5,dir=transport==3?-1.:1.,ph=y*n+(transport==1?.1+.04*sin(time*.9):dir*time*.7+.35),z=abs(fract(ph)-.5)*2.,gap=smoothstep(transport==1?.8:.62,.97,z+.05*g1(l/4.,31,seed));
@@ -182,12 +208,13 @@ if(blank>0.){float e=1.-blank+.05*g1(l/14.,51,7)+.02*g1(time*2.,53,7);float k=sm
 // Two heads take turns by field. A studio drum with four heads writes a band of lines with each.
 int f=L&1,hd=seg>0?(((L/2)/seg)&3):f;float hv=seg>0?(hd==0?-.6:hd==1?.35:hd==2?.9:-.25):(f==1?1.:-.35),inBand=seg>0?fract(float(L/2)/float(seg)):0.;
 level*=1.-heads*.5*max(hv,0.);er+=heads*hv*(seg>0?.17:.16)+(seg>0?heads*.16*(inBand-.5):0.);float lift=heads*hv*(seg>0?.035:.012);if(seg>0)dx+=heads*scale*1.6*hv*(inBand-.3);
-level*=1.-.96*bad;level*=1.-.25*wear*(1.+g1(l/5.,61,seed));
+level*=1.-.96*bad;level*=1.-tn*(.45+.1*rim+.2*(q.y-.5));level*=1.-.25*wear*(1.+g1(l/5.,61,seed));
 // Long scratches run along the tape, so every track is hit at the same height.
 float sc=wear*smoothstep(.93-.12*wear,1.,rand3(ivec2(L/2,63),7).x);level*=1.-.7*sc;
-if(c==0)o=vec4(dx*r,level,1.+1.6*bad+.35*wear+.3*heads*hv,(pal==1&&((L>>1)&1)==1?-1.:1.)*(er*(direct==1?1.:.6)+hue));
-else if(c==1){float w=1.-weakc*(.62+.5*g1(l/46.+time*2.1,71,5)+.18*g1(l/5.,72,seed)),k=weakc>0.?smoothstep(.27,.31,w):1.;o=vec4(k*(1.-.85*bad)*(1.-.15*heads*max(hv,0.)),(1.+1.4*heads*max(hv,0.))/max(w,.3)*(1.+bad*2.),er*.6*heads,lift);}
+if(c==0)o=vec4(dx*r,level,1.+1.6*bad+.35*wear+.3*heads*hv+tn*(.6+rim),(pal==1&&((L>>1)&1)==1?-1.:1.)*(er*(direct==1?1.:.6)+hue));
+else if(c==1){float w=1.-weakc*(.62+.5*g1(l/46.+time*2.1,71,5)+.18*g1(l/5.,72,seed)),k=weakc>0.?smoothstep(.27,.31,w):1.;o=vec4((1.-.72*tn)*k*(1.-.85*bad)*(1.-.15*heads*max(hv,0.)),(1.+1.4*heads*max(hv,0.))/max(w,.3)*(1.+bad*2.),er*.6*heads,lift);}
 else if(c==2){vec3 a=rand3(ivec2(L/2,5),seed+9),b=rand3(ivec2(L/2,6),seed+9);float on=step(a.x,drop*drop*.09);o=vec4(a.y,(.006+.14*b.x*b.x)*(.35+.65*on),b.y<.78?1.:0.,on*(.75+.25*b.z));}
+else if(c==4)o=vec4(tn,gone,0.,0.);
 else{float yc=fract(.31+float(seed%97)*.0103*step(time,-.5)+time*.043),d=(y-yc)/.032;vec3 b=rand3(ivec2(L,91),seed);o=vec4(.5+d*.55+.02*(b.x-.5)+.05*g1(l/3.,92,7),crease*exp(-d*d*.8),xt,step(b.y,doc));}}`;
 
   // Camera picture onto the line at 4x carrier, by cubic interpolation. For machines that record the whole
@@ -202,13 +229,15 @@ if(direct==1){int k=(int(gl_FragCoord.x)+2*(fl(L)+frame))&3;s=vec3(s.x+chroma*(k
 
   // Recording: low-pass, boost the highs (emphasis, more for small detail), clip, and turn level into carrier frequency.
   // Out: frequency in cycles per sample from the middle of the band, carrier strength, and tape noise on both axes.
-  const REC = IC.GLSL + `uniform sampler2D t,ln;uniform float ka[29],kb[29];uniform float f0,f1,clip,nl,hot,noise,loss,xt;uniform int seed,mono;
+  const REC = IC.GLSL + `uniform sampler2D t,ln;uniform float ka[29],kb[29];uniform float f0,f1,clip,nl,hot,noise,loss,xt,tear;uniform int seed,mono;
 void main(){ivec2 sz=textureSize(t,0),p=ivec2(gl_FragCoord.xy);int L=p.y;float w=float(sz.x),x=gl_FragCoord.x/w;vec4 a=texelFetch(ln,ivec2(0,L),0),b=texelFetch(ln,ivec2(1,L),0),d=texelFetch(ln,ivec2(2,L),0),e=texelFetch(ln,ivec2(3,L),0);
 float s=0.,hp=0.;for(int i=0;i<17;i++){float v=texelFetch(t,ivec2(clamp(p.x+8-i,0,sz.x-1),L),0).x;s+=ka[i]*v;hp+=kb[i]*v;}
 for(int i=17;i<29;i+=2){float k=kb[i]+kb[i+1];hp+=k*texture(t,vec2(gl_FragCoord.x+8.-float(i)-kb[i+1]/k,gl_FragCoord.y)/vec2(sz)).x;} // smooth tail, two samples per read
 hp*=(1.+hot*.9)*(1.+nl/(1.+abs(hp)*9.));float y=clamp(s*(1.+.12*hot)+hp+b.w,-.62-.5*hot,clip+hot*1.6);
 float A=a.y*exp(-loss*max(y+.4,0.));A*=1.-smoothstep(1.7,2.7,y+.4*hot)*.97;
 float q=(x-d.x)/d.y;if(q>0.&&q<1.){float k=d.w*smoothstep(0.,.06,q)*(1.-smoothstep(.55,1.,q));A*=1.-.9*k;y=mix(y,d.z>.5?1.75:-.45,k);}
+// Off its track the head loses the carrier for moments; the detector then falls to the bottom of its range, a short black dash.
+if(tear>0.){float g=texelFetch(ln,ivec2(4,L),0).y,X=gl_FragCoord.x/7.+rand3(ivec2(L>>1,17),seed).x,i=floor(X),k=X-i,n0=rand3(ivec2(int(i),(L>>1)+900),seed+8).x,n1=rand3(ivec2(int(i)+1,(L>>1)+900),seed+8).x;k=smoothstep(0.,.05,g-mix(n0,n1,smoothstep(.25,.75,k)));A*=1.-.5*k;y=mix(y,-.5,k);}
 q=(x-e.x)/.16;A*=1.-.97*e.y*exp(-q*q);
 vec3 u=rand3(p,seed);float g=noise*a.z*sqrt(-2.*log(max(u.x,1e-6))),h=6.2831853*u.y;vec2 n=g*vec2(cos(h),sin(h));
 // The neighbouring track is another carrier; its phase wanders against ours.
@@ -253,14 +282,14 @@ for(int i=0;i<N;i++){vec4 v=texture(t,(p-vec2(float(i*8),0.))/sz);if(i==0)m=v;s+
   const TV1 = `uniform sampler2D t;uniform float comp;uniform int direct,comb,frame;${FIELD}ivec2 sz;
 float wire(ivec2 p){p=clamp(p,ivec2(0),sz-1);vec3 s=texelFetch(t,p,0).xyz;if(direct==1)return s.x;int k=(p.x+2*(fl(p.y)+frame))&3;return s.x+comp*(k==0?s.z:k==1?s.y:k==2?-s.z:-s.y);}
 void main(){sz=textureSize(t,0);ivec2 p=ivec2(gl_FragCoord.xy);float s=wire(p),c=s;if(comb==1)c=.5*s-.25*(wire(p-ivec2(0,2))+wire(p+ivec2(0,2)));o=vec4(s,c,texelFetch(t,p,0).yz);}`;
-  const TV2 = `uniform sampler2D t,ln;uniform float ky[25],kc[25],kb[25],kw[25];uniform float comp,trap,nr,peak,nl;uniform int wired,direct,frame;${FIELD}
+  const TV2 = `uniform sampler2D t,ln;uniform float ky[25],kc[25],kb[25],kw[25];uniform float comp,trap,nr,peak,nl,tear;uniform int wired,direct,frame;${FIELD}
 void main(){ivec2 sz=textureSize(t,0),p=ivec2(gl_FragCoord.xy);float y=0.,lo=0.;vec2 c=vec2(0.),u=vec2(0.);int L2=2*(fl(p.y)+frame);
 if(wired==0){for(int i=6;i<19;i++){vec4 v=texelFetch(t,ivec2(clamp(p.x+i-12,0,sz.x-1),p.y),0);y+=ky[i]*v.x;lo+=kw[i]*v.x;u+=kc[i]*v.yz;}
 for(int i=0;i<3;i++)for(int j=-1;j<2;j+=2){int A=12+j*(7+2*i),B=A+j;float w=kw[A]+kw[B];vec4 v=texture(t,(gl_FragCoord.xy+vec2(float(j)*(float(7+2*i)+kw[B]/w),0.))/vec2(sz));y+=(ky[A]+ky[B])*v.x;lo+=w*v.x;u+=(kc[A]+kc[B])*v.yz;}} // far taps, two samples per read
 else for(int i=0;i<25;i++){int x=p.x+i-12;vec4 v=texelFetch(t,ivec2(clamp(x,0,sz.x-1),p.y),0);y+=ky[i]*v.x;lo+=kw[i]*v.x;
 y-=trap*kb[i]*v.y;int k=(x+L2)&3;c+=kc[i]*2.*v.y*(k==0?vec2(0.,1.):k==1?vec2(1.,0.):k==2?vec2(0.,-1.):vec2(-1.,0.));u+=kc[i]*v.zw;}
 if(wired==1)u=mix(u,direct==1?c:c+(1.-comp)*u,comp);if(direct==1){vec4 a=texelFetch(ln,ivec2(0,p.y),0),b=texelFetch(ln,ivec2(1,p.y),0);float h=a.w+b.z*(float(p.x)/float(sz.x)-.3)*2.,cs=cos(h),sn=sin(h);u=mat2(cs,sn,-sn,cs)*u*b.x;}
-float d=y-lo;d=sign(d)*max(abs(d)-nr*(1.-smoothstep(nr,nr*4.+.001,abs(d))*.7),0.);d*=1.-nl*(1.-smoothstep(0.,.09,abs(d)));d*=1.+peak*1.6/(1.+abs(d)*6.);o=vec4(clamp(lo+d,-.1,1.15),u,1.);}`;
+float d=y-lo;d=sign(d)*max(abs(d)-nr*(1.-smoothstep(nr,nr*4.+.001,abs(d))*.7),0.);d*=1.-nl*(1.-smoothstep(0.,.09,abs(d)));d*=1.+peak*1.6/(1.+abs(d)*6.);y=lo+d;if(tear>0.){float k=texelFetch(ln,ivec2(4,p.y),0).x;y=mix(y,mix(max(y,-.02),.46+.48*y,smoothstep(-.13,-.02,y)),k);u+=k*vec2(.012,.012);}o=vec4(clamp(y,-.1,1.15),u,1.);}`;
 
   // Earlier trips through a deck, in one pass, for the viewfinder: a phone cannot run the whole carrier for every copy at
   // full rate. Same line faults, bandwidth loss, colour lag and hiss as the long way, added up; the last copy and all photos
@@ -275,6 +304,16 @@ n+=vec3(.7,.7,.4)*(mix(rand3(ivec2(int(i),L>>1),seed+6),rand3(ivec2(int(i)+1,L>>
 y+=streak*a.z*n.z*(1.1-.5*clamp(y,0.,1.))+fine*a.z/max(a.y,.12)*gauss3(ivec2(gl_FragCoord.xy),seed).x;u=(u+cn*b.y*n.xy)*b.x;float cs=cos(a.w),sn=sin(a.w);u=mat2(cs,sn,-sn,cs)*u;
 float q=(uv.x-d.x)/d.y;if(q>0.&&q<1.)y=mix(y,d.z>.5?1.:0.,d.w*smoothstep(0.,.06,q)*(1.-smoothstep(.55,1.,q)));o=vec4(clamp(y,-.1,1.15),u,1.);}`;
 
+  // A noise cleaner of the time. Of every two dots on opposite sides it averages the one more like the middle, so flat parts
+  // and hair run together while outlines stay; live it also averages with the last frame where nothing moved.
+  const CLEAN = `uniform sampler2D t,prev,ln;uniform float amt,s,hist,tear;
+void main(){vec2 e=1./vec2(textureSize(t,0));vec3 c=texture(t,uv).xyz;float w=1.;
+vec3 b=(texture(t,uv+vec2(1.1,.5)*e).xyz+texture(t,uv-vec2(1.1,.5)*e).xyz+texture(t,uv+vec2(-1.1,1.5)*e).xyz+texture(t,uv-vec2(-1.1,1.5)*e).xyz)*.25,l=b,sum=b; // these four lie so that hiss alternating by line or by pair of lines cancels
+float tol=.05+.075*(1.-smoothstep(.2,.6,l.x));
+for(int i=0;i<4;i++){float a=float(i)*2.39996+.4,q=(2.+1.1*float(i))*s;vec2 d=vec2(cos(a)*1.25,sin(a))*q;d.y=(floor(abs(d.y))+.5)*(d.y<0.?-1.:1.);d*=e;vec3 A=texture(t,uv+d).xyz,B=texture(t,uv-d).xyz;vec3 k=abs(A.x-l.x)<abs(B.x-l.x)?A:B;float z=(k.x-l.x)/tol,g=exp(-z*z);sum+=k*g;w+=g;}
+// A tear comes from the last player, after the cleaner, so it keeps its grit.
+float keep=tear>0.?1.-.7*texelFetch(ln,ivec2(4,int(gl_FragCoord.y)),0).x:1.;vec3 r=mix(c,sum/w,amt*keep);if(hist>0.){vec3 h=texture(prev,uv).xyz;float m=max(abs(h.x-b.x),length(h.yz-b.yz)*1.5);r=mix(r,h,hist*keep*(1.-smoothstep(.03,.11,m)));}o=vec4(r,1.);}`;
+
   // 8x8 cosine blocks as on early digital tape. Colour should use wider blocks; here it shares the 8x8 grid.
   const DCT = IC.GLSL + `uniform sampler2D t;uniform int mode,seed;uniform float q,drop;
 void main(){ivec2 p=ivec2(gl_FragCoord.xy),ax=(mode&1)==0?ivec2(1,0):ivec2(0,1);int k=(mode&1)==0?p.x&7:p.y&7;ivec2 b=p-ax*k;vec3 s=vec3(0.);
@@ -285,14 +324,15 @@ else for(int i=0;i<8;i++)s+=texelFetch(t,b+ax*i,0).rgb*cos(float((2*k+1)*i)*.196
 o=vec4(s,1.);}`;
 
   // To the screen: smooth scan conversion (Catmull-Rom) and back to red, green, blue. shift: line timing not yet applied.
-  const PLAY = IC.GLSL + `uniform sampler2D t,ln;uniform float scan,cell,shift,pad,cw;uniform int seed;
-void main(){vec2 sz=vec2(textureSize(t,0)),p=uv*vec2(cw,sz.y)+vec2(pad-.5,0.)-vec2(0.,.5),f=fract(p);p=floor(p)+.5;
-if(cell>0.)f=mix(f,smoothstep(.2,.8,f),cell);if(shift>0.){float x=uv.x*cw+pad-.5+texelFetch(ln,ivec2(0,int(clamp(p.y,0.,sz.y-1.))),0).x;f.x=fract(x);p.x=floor(x)+.5;}
+  const PLAY = IC.GLSL + `uniform sampler2D t,ln;uniform float scan,cell,shift,pad,cw,border,tear;uniform int seed;
+void main(){vec2 sz=vec2(textureSize(t,0)),U=vec2(uv.x-.05*border,uv.y),p=U*vec2(cw,sz.y)+vec2(pad-.5,0.)-vec2(0.,.5),f=fract(p);p=floor(p)+.5;
+if(cell>0.)f=mix(f,smoothstep(.2,.8,f),cell);if(shift>0.){float x=U.x*cw+pad-.5+texelFetch(ln,ivec2(0,int(clamp(p.y,0.,sz.y-1.))),0).x;f.x=fract(x);p.x=floor(x)+.5;}
 vec2 a=f*(-.5+f*(1.-.5*f)),b=1.+f*f*(-2.5+1.5*f),c=f*(.5+f*(2.-1.5*f)),d=f*f*(-.5+.5*f),e=b+c,q=c/e;vec3 s=vec3(0.);
 vec2 m=(p+q)/sz,u=(p-1.)/sz,v=(p+2.)/sz; // the four corners weigh next to nothing and are left out
 s=(texture(t,m).rgb*e.x*e.y+texture(t,vec2(u.x,m.y)).rgb*a.x*e.y+texture(t,vec2(v.x,m.y)).rgb*d.x*e.y+texture(t,vec2(m.x,u.y)).rgb*e.x*a.y+texture(t,vec2(m.x,v.y)).rgb*e.x*d.y)/(e.x*e.y+(a.x+d.x)*e.y+e.x*(a.y+d.y));
 float l=scan<=0.?s.x:s.x*(1.-scan*.42*(.5+.5*cos(6.2831853*uv.y*sz.y))*(1.-.45*s.x));
-vec3 r=vec3(l+1.14*s.z,l-.395*s.y-.581*s.z,l+2.032*s.y);r+=(rand3(ivec2(gl_FragCoord.xy),seed)-.5)/255.;o=vec4(clamp(r,0.,1.),1.);}`;
+vec3 r=vec3(l+1.14*s.z,l-.395*s.y-.581*s.z,l+2.032*s.y);if(border>0.){float k=smoothstep(-.0015,.005,U.x);if(tear>0.)k=mix(k,1.,texelFetch(ln,ivec2(4,int(uv.y*sz.y)),0).x);vec2 e=min(uv,1.-uv);k*=1.-min(border*2.,1.)*.75*(1.-smoothstep(0.,.006,min(e.y,1.-uv.x)));r=mix(vec3(.035,.04,.12),r,k);}
+r+=(rand3(ivec2(gl_FragCoord.xy),seed)-.5)/255.;o=vec4(clamp(r,0.,1.),1.);}`;
 
   const EY = .115, EF = .057; // how much each earlier copy blurs and hisses in the viewfinder, matched to the full way
   const NOISE = .13; // tape hiss against the carrier at full knob, tuned
@@ -300,6 +340,8 @@ vec3 r=vec3(l+1.14*s.z,l-.395*s.y-.581*s.z,l+2.032*s.y);r+=(rand3(ivec2(gl_FragC
   const taps = (n, f) => Array.from({ length: n }, (_, i) => f(i));
   // Line responses, 25 taps. f: cutoff in cycles per sample. gauss: sig in samples, tail to the right, centre moved by off.
   const lumaKernel = (f, ring) => norm(taps(25, j => { const i = j - 12, a = 2 * f * i; return (i ? Math.sin(Math.PI * a) / (Math.PI * a) : 1) * (.5 + .5 * Math.cos(Math.PI * i / 13)) ** (2.2 - 1.4 * ring); }));
+  // A real filter cannot answer early: its whole undershoot comes after the edge, to the right.
+  const trail = (k, a, s) => a <= 0 ? k : norm(k.map((v, i) => { const x = i - 12, w = 1.9 * Math.max(s, .5), m = 5.6 * Math.max(s, .5); return v * (1 + .3 * a) - a * .3 * (Math.exp(-.5 * ((x - m) / w) ** 2) - .4 * Math.exp(-.5 * ((x - m * 1.9) / w) ** 2)) * .4 / w; }));
   const gauss = (n, sig, skew = 0, off = 0) => norm(taps(n, j => { const i = j - (n - 1) / 2 + off, z = i / (sig * (i < 0 ? 1 + skew * 1.25 : 1 - skew * .75)); return Math.exp(-.5 * z * z); }));
   const at = (k, f) => k.reduce((s, v, i) => s + v * Math.cos(2 * Math.PI * f * (i - (k.length - 1) / 2)), 0);
   // Recording filter: 9-tap-side low-pass, then the highs above the emphasis corner, (ratio-1)(1 - decaying tail).
@@ -318,6 +360,8 @@ vec3 r=vec3(l+1.14*s.z,l-.395*s.y-.581*s.z,l+2.032*s.y);r+=(rand3(ivec2(gl_FragC
     for (const v of hr) g += v; for (let i = 0; i < 15; i++) { hr[i] /= g; hi[i] /= g; } const r = { hr, hi }; bands.set(key, r); return r;
   }
 
+  // A photo is one frame, so the frames the noise cleaner would have averaged are counted as less noise and less line shake.
+  const HOLD = .62, still = p => p.clean > 0 ? Math.sqrt((1 - p.clean * HOLD) / (1 + p.clean * HOLD)) : 1;
   function fill(params) {
     const p = { ...DEF, ...params }; for (const c of controls) if (c.key !== 'format') { const v = +p[c.key]; p[c.key] = c.options ? (c.options.some(o => o[0] === v) ? v : c.def) : Number.isFinite(v) ? cl(v, c.min, c.max) : c.def; }
     p.fmt = formats.find(f => f.key === p.format) || formats[0]; p.dig = p.tape === 4; return p;
@@ -328,44 +372,48 @@ vec3 r=vec3(l+1.14*s.z,l-.395*s.y-.581*s.z,l+2.032*s.y);r+=(rand3(ivec2(gl_FragC
     let flip = 0, have = false, size = '';
     // Waveform, tape, playback and television. The line has 48 spare samples before the picture and 16 after, as overscan.
     // x: raster image, brightness and colour difference, or sRGB when rgb is set.
-    function wire(K, x, w, h, p, job, rgb, end) {
+    function wire(K, x, w, h, p, job, rgb, end, live) {
       const full = job.full, scale = Math.min(w, h) / 480, F = p.fmt, seed = job.seed & 0x3fffffff, T = full ? seed % 1000 : job.time, frame = full ? seed & 1 : job.frame & 1;
       const cw = Math.round(w * 757 / 640 / 8) * 8, pad = 48, sw = cw + pad + 16, r = cw / w, sc = (k, f = true) => g.scratch(K + k, sw, h, { float: f }), on = p.tape > 0 && !p.dig, direct = on && F.direct ? 1 : 0;
       if (!full && !direct && on && p.gens > 1.5) { x = early(K, x, w, h, p, job, rgb, Math.round(p.gens) - 1); rgb = false; }
       let a = sc('s0'), b = sc('s1'); const swap = () => { [a, b] = [b, a]; }, wired = direct || p.composite > 0, comp = direct ? 1 : p.composite, mono = on && F.mono;
-      const speed = [0, 1, 1.45, 2, 0][p.tape] ?? 1, wob = on ? F.wobble * speed : .6, colour = p.sat > 0 && !mono ? 1 : 0, tr = full ? .2 + .6 * ((seed * .618034) % 1) : (job.time * .045 + .3) % 1.2 - .1;
+      const speed = [0, 1, 1.45, 2, 0][p.tape] ?? 1, quiet = full ? still(p) : 1, wob = (on ? F.wobble * speed : .6) * quiet, colour = p.sat > 0 && !mono ? 1 : 0, tr = full ? .2 + .6 * ((seed * .618034) % 1) : (job.time * .045 + .3) % 1.2 - .1;
       // Cutoff of the deck in cycles per sample. The knob is in TV lines for VHS; 80 lines are one megahertz.
       const cut = cl(p.luma * (on ? F.lines / 240 * [1, 1, .95, .88][p.tape] : 1) / 960 / scale / r, .035, .49), sig = (1.2 + 5.2 * p.bleed) * Math.max(scale, .4) * r * (on ? F.colour : 1);
       g.draw(ENC, a, { t: x, ghost: p.ghost, gx: 17 * scale / w, chroma: colour, pad, cw, rgb: rgb ? 1 : 0, direct, frame, hold: on && p.transport === 1 ? 1 : 0 });
-      const line = g.scratch(K + 'line', 4, h, { float: true, nearest: true }), gens = on ? cl(Math.round(p.gens), 1, 5) : 1, i0 = full || direct ? 0 : gens - 1, xt = on ? p.crosstalk * [0, .35, .7, 1][p.tape] : 0;
+      const line = g.scratch(K + 'line', 5, h, { float: true, nearest: true }), gens = on ? cl(Math.round(p.gens), 1, 5) : 1, i0 = full || direct ? 0 : gens - 1, xt = on ? p.crosstalk * [0, .35, .7, 1][p.tape] : 0;
       for (let i = i0; i < gens; i++) {
         const last = i === gens - 1, sd = (seed + i * 7331) & 0x3fffffff;
-        g.draw(LINE, line, { h, scale, r, jit: p.jitter * wob, head: on ? p.headsw : 0, track: on && last ? p.tracking : 0, trackY: tr, time: T, drop: on ? p.dropouts * Math.sqrt(speed) : 0, rf: on ? p.rf : 0, crease: on && last ? p.crease : 0, heads: on ? p.heads : 0, weakc: on ? p.weakc : 0, blank: on && last ? p.blank : 0, hue: p.std ? p.hue * Math.PI / 180 : 0, wear: on ? p.wear : 0, xt: direct ? 0 : xt, doc: p.doc, seed: sd, seg: on && F.seg || 0, transport: on && last ? p.transport : 0, pal: p.std, direct });
+        g.draw(LINE, line, { h, scale, r, jit: p.jitter * wob, head: on ? p.headsw : 0, track: on && last ? p.tracking : 0, tear: on && last ? p.tear : 0, trackY: tr, time: T, drop: on ? p.dropouts * Math.sqrt(speed) : 0, rf: on ? p.rf : 0, crease: on && last ? p.crease : 0, heads: on ? p.heads : 0, weakc: on ? p.weakc : 0, blank: on && last ? p.blank : 0, hue: p.std ? p.hue * Math.PI / 180 : 0, wear: on ? p.wear : 0, xt: direct ? 0 : xt, doc: p.doc, seed: sd, seg: on && F.seg || 0, transport: on && last ? p.transport : 0, pal: p.std, direct });
         if (!on) break;
         const mid = (F.sync + F.white) / 2, f1 = (F.white - F.sync) / 1.4 / FS, f0 = (F.sync - mid) / FS + .4 * f1, tau = F.tau, al = Math.exp(-1 / (tau * FS)), N = band(F, mid, p.wear);
         const { ka, kb } = recKernels(direct ? .42 : Math.min(.49, cut * 1.3), tau, F.ratio, i ? p.peak * .3 : 0), rec = b, dem = sc('s2');
         const sg = Math.max(.6, sig), st = Math.max(1, sg * .675);
-        g.draw(REC, rec, { t: a, ln: line, ka, kb, f0, f1, clip: F.clip * 1.4 - .4, nl: direct ? 0 : .35, hot: p.hot, noise: NOISE * p.tapenoise * speed * F.noise + .004 + .012 * p.rf, loss: .12 + p.wear * .4, xt: xt * .08, seed: sd });
-        g.draw(DEM, dem, { t: rec, c: a, ln: line, hr: N.hr, hi: N.hi, kc: gauss(9, sg / st, .2), st, slip: p.slip * 4 * scale * r, f0, f1, cn: colour * p.tapenoise * speed * F.noise * .055 * (p.sensor > 1 ? .25 : 1), yn: direct ? 0 : p.tapenoise * speed * F.noise * .036, wn: Math.max(4, 11 * scale * r), seed: sd, colour: direct ? 0 : colour });
+        g.draw(REC, rec, { t: a, ln: line, ka, kb, f0, f1, clip: F.clip * 1.4 - .4, nl: direct ? 0 : .35, hot: p.hot, noise: (NOISE * p.tapenoise * speed * F.noise + .004 + .012 * p.rf) * quiet, loss: .12 + p.wear * .4, xt: xt * .08, tear: last ? p.tear : 0, seed: sd });
+        g.draw(DEM, dem, { t: rec, c: a, ln: line, hr: N.hr, hi: N.hi, kc: gauss(9, sg / st, .2), st, slip: p.slip * 4 * scale * r, f0, f1, cn: colour * quiet * p.tapenoise * speed * F.noise * .055 * (p.sensor > 1 ? .25 : 1), yn: direct ? 0 : quiet * p.tapenoise * speed * F.noise * .036, wn: Math.max(4, 11 * scale * r), seed: sd, colour: direct ? 0 : colour });
         g.draw(DE1, b, { t: dem, ln: line, a: al, comb: p.std ? .44 : .5, colour: direct ? 0 : colour }); swap();
         g.draw(DE2, b, { t: a, ln: line, a: al, ratio: F.ratio, shift: direct ? 0 : 1 }); swap();
       }
       if (wired) { g.draw(TV1, b, { t: a, comp, direct, comb: p.tv, frame }); swap(); }
-      const ring = p.detail > .6 ? .7 : .4, ky = lumaKernel(direct ? Math.min(cut, .4) : cut, ring), bp = Array.from(gauss(25, 3.2)).map((v, i) => 2 * v * Math.cos(Math.PI / 2 * (i - 12)));
+      const ring = p.detail > .6 ? .7 : .4, ky = trail(lumaKernel(direct ? Math.min(cut, .4) : cut, ring), on ? p.ring : 0, scale * r), bp = Array.from(gauss(25, 3.2)).map((v, i) => 2 * v * Math.cos(Math.PI / 2 * (i - 12)));
       const kc = gauss(25, wired ? Math.max(2.1, direct || !on ? sig * (direct ? .8 : 1) : 2.1) : on ? .5 : p.dig ? Math.max(.6, (1.4 + p.bleed) * r) : sig, on ? 0 : .2, on ? 0 : -p.slip * 4 * scale * r);
       // A cheap notch misses part of the carrier; what is left crawls as dots. How much is tuned.
-      g.draw(TV2, b, { t: a, ln: line, ky, kc, kb: new Float32Array(bp), kw: gauss(25, 4.2 * Math.max(scale, .4)), comp, trap: (p.tv ? 1 : direct ? .85 : .72) * at(ky, .25), nr: on ? p.nr * .05 : 0, nl: on && !direct ? .35 : 0, peak: on ? p.peak : 0, wired: wired ? 1 : 0, direct, frame }); swap();
+      g.draw(TV2, b, { t: a, ln: line, ky, kc, kb: new Float32Array(bp), kw: gauss(25, 4.2 * Math.max(scale, .4)), comp, trap: (p.tv ? 1 : direct ? .85 : .72) * at(ky, .25), nr: on ? p.nr * .05 : 0, nl: on && !direct ? .35 : 0, peak: on ? p.peak : 0, tear: on ? p.tear : 0, wired: wired ? 1 : 0, direct, frame }); swap();
       if (p.dig && p.compress > 0) for (let i = 0; i < 4; i++) { g.draw(DCT, b, { t: a, mode: i, q: p.compress, drop: p.dropouts, seed }); swap(); }
+      if (p.clean > 0) {
+        const mem = live ? g.scratch(K + 'clean' + flip, sw, h, { float: true }) : b;
+        g.draw(CLEAN, mem, { t: a, prev: live ? g.scratch(K + 'clean' + (1 - flip), sw, h, { float: true }) : a, ln: line, tear: on ? p.tear : 0, amt: p.clean, s: Math.max(.5, scale), hist: live && have ? p.clean * HOLD : 0 }); if (live) a = mem; else swap();
+      }
       const shift = direct || (!on && p.jitter > 0) ? 1 : 0;
       const out = end ? g.scratch(K + 'sig', end[0], end[1]) : g.scratch(K + 'out', ...((k) => [w * k, h * k])((full ? 1440 : cl(Math.min(job.w, job.h) * 1.5, 720, 960)) / Math.min(w, h)));
-      g.draw(PLAY, out, { t: a, ln: line, scan: end ? 0 : p.scan, cell: end ? 0 : cl((.5 - scale) * 2.2, 0, .85), shift, pad, cw, seed }); return out;
+      g.draw(PLAY, out, { t: a, ln: line, scan: end ? 0 : p.scan, cell: end ? 0 : cl((.5 - scale) * 2.2, 0, .85), shift, pad, cw, border: p.border, tear: on ? p.tear : 0, seed }); return out;
     }
     // The given number of earlier copies in one pass, onto a w by h raster of brightness and colour difference.
     function early(K, x, w, h, p, job, rgb, n) {
       const scale = Math.min(w, h) / 480, F = p.fmt, r = Math.round(w * 757 / 640 / 8) * 8 / w, speed = [1, 1, 1.45, 2, 1][p.tape] ?? 1, m = Math.sqrt(n), seed = job.seed & 0x3fffffff;
       const line = g.scratch(K + 'eline', 4, h, { float: true, nearest: true }), o = g.scratch(K + 'early', w, h, { float: true }), hiss = p.tapenoise * speed * F.noise;
       const cut = cl(p.luma * F.lines / 240 * [1, 1, .95, .88][p.tape] / 960 / scale / r, .035, .49), sg = Math.max(.6, (1.2 + 5.2 * p.bleed) * Math.max(scale, .4) * r * F.colour);
-      g.draw(LINE, line, { h, scale, r, jit: p.jitter * F.wobble * speed * m, head: p.headsw, track: 0, trackY: 0, time: job.time + 40, drop: p.dropouts * Math.sqrt(speed * n), rf: p.rf, crease: 0, heads: p.heads, weakc: p.weakc, blank: 0, hue: p.std ? p.hue * Math.PI / 180 : 0, wear: p.wear, xt: 0, doc: p.doc, seed: (seed + 7331) & 0x3fffffff, seg: F.seg || 0, transport: 0, pal: p.std, direct: 0 });
+      g.draw(LINE, line, { h, scale, r, jit: p.jitter * F.wobble * speed * m, head: p.headsw, track: 0, tear: 0, trackY: 0, time: job.time + 40, drop: p.dropouts * Math.sqrt(speed * n), rf: p.rf, crease: 0, heads: p.heads, weakc: p.weakc, blank: 0, hue: p.std ? p.hue * Math.PI / 180 : 0, wear: p.wear, xt: 0, doc: p.doc, seed: (seed + 7331) & 0x3fffffff, seg: F.seg || 0, transport: 0, pal: p.std, direct: 0 });
       g.draw(EARLY, o, { t: x, ln: line, sy: EY * m / (cut * r), sc: sg / r * m * 1.1, slip: (p.slip * 4 + .7) * scale * n, down: n - .5, fine: EF * hiss * m, streak: hiss * .036 * m, cn: (p.sat > 0 && !F.mono ? 1 : 0) * hiss * .046 * m, wn: Math.max(4, 11 * scale * r), r, boost: p.peak * .3, seed, rgb: rgb ? 1 : 0 });
       return o;
     }
@@ -386,7 +434,7 @@ vec3 r=vec3(l+1.14*s.z,l-.395*s.y-.581*s.z,l+2.032*s.y);r+=(rand3(ivec2(gl_FragC
       const hist = !full && have;
 
       const L = sc('lens', w, h), ratio = job.src.w / w;
-      g.draw(LENS, L, { src: job.src, asp, foot: [1 / w, 1 / h], mis: [p.reg * 2.6 / w * scale, p.reg * 1.5 / h * scale], barrel: p.barrel * .9, ca: p.ca * .009, n: cl(Math.ceil(ratio * .9), 2, full ? 5 : 2) });
+      g.draw(LENS, L, { src: job.src, asp, foot: [1 / w, 1 / h], mis: [p.reg * 2.6 / w * scale, p.reg * 1.5 / h * scale], misb: [p.breg * 7 / w * scale, p.breg * 4 / h * scale], barrel: p.barrel * .9, ca: p.ca * .009, n: cl(Math.ceil(ratio * .9), 2, full ? 5 : 2) });
       const mw = Math.ceil(w / 4), mh = Math.ceil(h / 4), a = sc('m0', mw, mh), b = sc('m1', mw, mh), sig = Math.max(1, 3.4 * scale);
       g.draw(DOWN, a, { t: L, px: [1 / w, 1 / h] });
       g.draw(BLUR, b, { t: a, d: [1 / mw, 0], sig }); g.draw(BLUR, a, { t: b, d: [0, 1 / mh], sig });
@@ -400,11 +448,11 @@ vec3 r=vec3(l+1.14*s.z,l-.395*s.y-.581*s.z,l+2.032*s.y);r+=(rand3(ivec2(gl_FragC
       const T = full ? seed % 1000 : job.time, wb = p.wb + p.awb * .07 * Math.sin(T * .31) , ti = p.tint + p.awb * .05 * Math.sin(T * .19 + 2);
       let wbg = [Math.exp(.34 * wb + .08 * ti), Math.exp(-.02 * wb - .14 * ti), Math.exp(-.5 * wb + .08 * ti)]; const wl = .3 * wbg[0] + .59 * wbg[1] + .11 * wbg[2]; wbg = wbg.map(v => v / wl);
       const cur = sc('ccd' + (full ? 0 : flip), w, h), prev = full ? cur : sc('ccd' + (1 - flip), w, h);
-      g.draw(PICKUP, cur, { t: L, mid: a, wide: c, col, meter: met, prev: full ? L : prev, asp, px: [scale / w, scale / h], wbg, haze: p.haze, soft: p.soft, corner: p.corner, vig: p.vig, barrel: p.barrel, gain: 10 ** (p.gain / 20), noise: p.noise, expo: 2 ** p.exposure, bloom: p.bloom, smear: p.smear, lag: p.lag, halo: p.halo, spot: p.spot, awb: p.awb, hist: hist ? 1 : 0, motion: full && p.lag > 0 ? p.motion : 0, sensor: p.sensor, seed });
+      g.draw(PICKUP, cur, { t: L, mid: a, wide: c, col, meter: met, prev: full ? L : prev, asp, px: [scale / w, scale / h], wbg, glare: p.glare, haze: p.haze, soft: p.soft, corner: p.corner, vig: p.vig, barrel: p.barrel, gain: 10 ** (p.gain / 20), noise: full ? p.noise * still(p) : p.noise, expo: 2 ** p.exposure, bloom: p.bloom, smear: p.smear, lag: p.lag, halo: p.halo, spot: p.spot, awb: p.awb, hist: hist ? 1 : 0, motion: full && p.lag > 0 ? p.motion : 0, red: p.sensor < 2 ? p.red : 0, sensor: p.sensor, seed });
       const x = sc('y0', w, h), pal = p.std === 1, on = p.tape > 0 && !p.dig;
       // PAL: a phase error cancels between lines and only costs strength. On tape the line comb does that by itself.
-      g.draw(CAMERA, x, { t: cur, prev: hist ? prev : cur, inter: hist || (full && p.motion > 0) ? p.interlace : 0, shift: full ? p.motion * scale : 0, parity: job.frame & 1, knee: p.knee, black: p.black, contrast: p.contrast, detail: p.detail, sat: pal && !on ? p.sat * Math.cos(p.hue * Math.PI / 180) : p.sat, hue: pal ? 0 : p.hue * Math.PI / 180, shadow: p.shadow, sensor: p.sensor });
-      const out = wire(K, x, w, h, p, job, false, job.signal ? [w, h] : null);
+      g.draw(CAMERA, x, { t: cur, prev: hist ? prev : cur, inter: hist || (full && p.motion > 0) ? p.interlace : 0, shift: full ? p.motion * scale : 0, parity: job.frame & 1, knee: p.knee, black: p.black, contrast: p.contrast, detail: p.detail, sat: pal && !on ? p.sat * Math.cos(p.hue * Math.PI / 180) : p.sat, hue: pal ? 0 : p.hue * Math.PI / 180, shadow: p.shadow, sensor: p.sensor, tubes: p.sensor < 2 && (p.btube || p.bcurve || p.gcurve || p.bblack || p.gblack) ? 1 : 0, tg: [1, 1 + p.btube * .45], tc: [2 ** p.gcurve, 2 ** p.bcurve], tb: [p.gblack * .12, p.bblack * .12], gclip: p.sensor < 2 ? p.gclip : 0, ow: Math.round(p.outline), lift: p.lift });
+      const out = wire(K, x, w, h, p, job, false, job.signal ? [w, h] : null, !full);
       if (!full) { flip = 1 - flip; have = true; }
       return out;
     }
@@ -483,4 +531,11 @@ vec3 r=vec3(l+1.14*s.z,l-.395*s.y-.581*s.z,l+2.032*s.y);r+=(rand3(ivec2(gl_FragC
   look('colour-killer', 'Lost Colour', 'Colour signal so faint the set keeps giving up on it.', { weakc: .78, luma: 230, haze: .55, soft: .4, corner: .65, wb: .2, sat: 1.15, contrast: .3, bleed: .75, slip: .5, tapenoise: .5, dropouts: .3, jitter: .3, headsw: .25, crosstalk: .5, gens: 2 });
   look('weak-tape', 'Fading Signal', 'So little left on the tape that bright edges tear and everything sparkles.', { rf: .62, hot: .35, wear: .4, luma: 235, haze: .5, soft: .35, corner: .6, wb: .06, tint: .1, sat: .85, contrast: .4, black: .04, bleed: .7, slip: .5, tapenoise: .5, dropouts: .4, jitter: .35, headsw: .3, heads: .4, doc: .2 });
   look('europe-91', 'Holiday Abroad', 'European colour system on 8 mm: steady hues, gentle fade, soft sea light.', { format: 'video8', std: 1, hue: 24, luma: 245, haze: .68, soft: .4, corner: .75, exposure: .15, wb: -.04, tint: .04, sat: 1.05, contrast: .3, black: .03, shadow: .25, bleed: .5, tapenoise: .34, dropouts: .12, jitter: .15, headsw: .1, detail: .5, bloom: .45 });
+  // One early 1980s tape in four states: a three-tube shop camera, copied over and over, cleaned by a noise reducer. The grey
+  // drift, blacks, detail and outlines were fitted to measurements of such a recording; the exact machines are not known.
+  const store = { sensor: 1, lag: .35, halo: .15, reg: .15, smear: 0, interlace: 0, haze: .26, soft: .55, corner: .45, vig: .12, ca: .2, glare: .3, bloom: .45, exposure: .4, gain: 14, noise: .5, red: .62, btube: -.37, bcurve: .33, bblack: .6, gblack: -.15, gclip: .11, breg: .65, wb: 0, tint: .03, awb: .35, sat: .93, shadow: 0, contrast: .3, black: .02, knee: .45, detail: .7, outline: 2, lift: .3, luma: 112, bleed: .6, slip: .5, tapenoise: .14, gens: 3, dropouts: 0, jitter: .015, headsw: 0, heads: 0, crosstalk: .1, nr: .4, peak: .05, ring: .45, clean: 1, border: .45 };
+  look('department-store', 'Department Store 1981', 'Early 80s shop tape: yellow walls, olive skin, soft glowing whites and hair like brush strokes.', store, '4:3');
+  look('lilac-street', 'Lilac Street 1981', 'The same camera outdoors, where green gives up first and a pale sky turns lilac.', { ...store, red: .7, btube: .15, bcurve: .18, bblack: .25, gblack: -.3, gcurve: .08, gclip: .8, tint: .05, wb: 0, awb: 0, breg: .3, exposure: .15, sat: 1.05, lift: .35, vig: .25, contrast: .4, glare: .35 }, '4:3');
+  look('violet-copy', 'Violet Copy', 'Two copies further on: everything melted, shadows violet, sunlight orange.', { ...store, red: .35, soft: 1, corner: .6, haze: .35, luma: 75, bleed: .9, slip: .7, gens: 5, btube: -.25, bcurve: .3, bblack: .95, gblack: -.7, gcurve: .05, gclip: .25, wb: .12, awb: 0, sat: 1.3, lift: .4, contrast: .2, exposure: .05, detail: .35, outline: 3, glare: .5, breg: .8, jitter: .06 }, '4:3');
+  look('torn-store', 'Torn Department Tape', 'The shop tape with a tracking tear: a washed lilac band full of black dashes, sliding sideways.', { ...store, tear: 1 }, '4:3');
 })();

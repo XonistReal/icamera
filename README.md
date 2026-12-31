@@ -5,7 +5,7 @@ A camera web app: https://xonistreal.github.io/icamera/
 Four kinds of camera, over 250 looks, live in the viewfinder and applied to every photo:
 
 - **Film**: photons caught by silver crystals, development, halation from the film base, colour layers and a scan.
-- **Tape**: lens, sensor or tube, interlaced 480-line picture, built into a real video waveform, recorded as FM with colour on its own low carrier, then decoded. Ten analog formats plus digital tape.
+- **Tape**: lens, sensor or tube, interlaced 480-line picture, built into a real video waveform, recorded as FM with colour on its own low carrier, then decoded. Ten analog formats plus digital tape, and a set of early 1980s shop tapes.
 - **Digital**: early sensors behind a colour mosaic, cheap processing and real 8x8 block compression.
 - **Bent**: a sensor, 12-bit converter, 12 data wires and memory, with faults you patch yourself. A second, analog board bends sync, colour burst and video feedback.
 
