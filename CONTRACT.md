@@ -1,6 +1,6 @@
 # iCamera internals
 
-Plain browser scripts, no build step, no dependencies. Everything hangs off the global `IC`. Load order: gl, film, tape, digi, bend, capture, pipeline, ui. Must run in iPhone Safari (WebGL2, highp) and work from any sub-path (relative URLs only).
+Plain browser scripts, no build step, no dependencies. Everything hangs off the global `IC`. Load order: see `index.html`. Must run in iPhone Safari (WebGL2, highp) and work from any sub-path (relative URLs only).
 
 ## Fixed by the owner: the camera body
 The owner said they really like the camera screen as it is. This overrides any other instruction or idea about the body.
@@ -9,7 +9,7 @@ The owner said they really like the camera screen as it is. This overrides any o
 - New features open from existing places (inside Make, Adjust, Settings, Roll, the library or video mode). A small lit mark or counter may appear on the body only while its feature is on; with everything off the body must look the same as in the version before this round.
 
 ## Engines
-`IC.engines[family]`, family is `bend`, `film`, `tape` or `digi`:
+`IC.engines[family]`, family is `film`, `emul`, `tape`, `digi`, `bend`, `vbend` or `cctv`:
 - `controls`: `[{key,label,min,max,step,def,help}]` numeric knobs, or `{key,label,options:[[value,label],...],def,help}` for switches. The UI builds knobs from these, so keep them meaningful, physical, plain-worded. Every key is a field of `look.params`; a missing key means `def`.
 - GPU engines (`film`, `tape`, `digi`): `create(g)` returns `{render(job), reset()}`. `g` is from `js/gl.js`.
   - `job`: `{src:{tex,w,h}, w, h, params, seed, frame, time, full}`. `src` is the cropped camera picture, 8-bit sRGB-encoded, `w`x`h`, top row first.
@@ -65,7 +65,7 @@ The panel is opened with Play live in Adjust (`openJam`), never from the body. `
 - `SLOW` lists settings that rebuild tables or resize the picture. They must never be moved live. Crystal film moves in twelve steps because every change works its light tables out again.
 - `jamTick()` runs once per screen refresh before the frame is drawn. For a camera picture `P.frame` ignores the played numbers when it decides whether to draw, so playing never draws more often than the camera delivers.
 - Freeze feeds a copy of one camera picture, about 30 times a second; the shutter develops that copy. Not during a long exposure.
-- Tilt and microphone are off at first. `jamRest()` lets go of both when the panel closes or the page is hidden, `jamWake()` takes them back. Choices are kept in `S.jam`: `map[family]`, `tilt`, `mic`, `spring`, `tiltby`, `micby`.
+- Tilt and microphone are off at first. `jamRest()` lets go of both when the panel closes or the page is hidden, `jamWake()` takes them back. The security camera shows its microphone as one wide key, Reacts to sound, also offered first in Adjust, where one tap opens the panel with the microphone on (a refusal is said aloud and switches the key off again; the line under the key says when nothing is heard). Choices are kept in `S.jam`: `map[family]`, `tilt`, `mic`, `spring`, `tiltby`, `micby`.
 
 ## Rolls of film
 - `S.film = {id, look, of, n, blind, time}` is the roll in the camera, `{}` when none; `loaded` is its look with `roll: true`, and `base()` returns it, so nothing else can be chosen. `stuck()` says so and is asked by everything that changes the look. Adjust opens only the accessories.
@@ -83,6 +83,18 @@ The panel is opened with Play live in Adjust (`openJam`), never from the body. `
 
 ## The library (`js/library.js`)
 `IC.Library.shelves` is `{film:[{key,label,blurb}], tape:[...], digi:[...], bent:[...]}`. `IC.Library.of(look)` gives `{shelf, tags:[...]}` for built-in and own looks (own looks inherit from their starting look). `search(text, looks)` ranks looks by name, blurb, tags and everyday words with small typos allowed; `like(look, looks, n)` finds neighbours. New looks need an entry; `test.js` checks that every look has a shelf.
+
+## Bent security camera (`cctv`, file `js/cctv.js`)
+A third bent engine, on the GPU: security camera head -> its signal processor with bent data, address and table lines -> a small digital recorder with a frame memory and its own effects -> on-screen display -> composite out. Look ids `cctv-*`.
+- `create(g).render(job)` and `reset()` as every engine; a photo repeats the few memory rounds it needs, so it matches the live picture.
+- `controls` with groups Camera, Processor, Table, Memory, Recorder, Display, Sound; `macros`; `random(rng)` for Surprise me.
+- `react`: default links for sound, `[{from:'bass'|'mid'|'high'|'level'|'hit', to:paramKey, amt}]`, per look in `params.react` or the engine default. Play live uses them when its microphone is on. Without a microphone the look must be complete and still move by itself a little.
+- It belongs to the Bent position. The body keeps its two-way Digital/Analog switch: the Digital side covers both `bend` and `cctv`, the wheel runs through both, and the library has its own shelves for it. Adjust shows the board that fits the look.
+- In the interface (`js/ui.js`): `sideOf(f)` is the side of the Bent switch, `S.chip` the machine last used on the Digital side (`bend` or `cctv`), `S.kind` the real family. `onWheel()` gives both families.
+- `params.react` is not a knob. `IC.Play.links(list)` is the only reader: known sources, numeric settings that exist, `amt` -1..1 of the whole range, no doubles, 8 at most. Saved looks, links and chains all pass through it. In a shared link it stands where the wires are: `bass.fold.500` with thousandths, `-` for an empty list, nothing for the engine's own.
+- In Play live the sound sources of this family start on `look` (Fits the look), which means those links. Any other choice replaces them. Table step counts presses in `Jam.steps`; it steps the two-colour print or the fill colour where those hide the table. The steps are forgotten when the look or the panel changes.
+- The look moves by itself, so a photo needs the moment: `P.moment(look)` gives `{at: {time, frame, seed}, params}` of the picture last drawn, null for other families. `shoot` uses `look.at`, and the roll keeps it. The low 16 bits of the live seed never change, because the engine picks faulty columns and lost blocks from them.
+- The swatches in Adjust come from the engine's own table texture, see `tablesOf` in `js/ui.js`. An engine may list `tables: [{key, colors}]` instead.
 
 ## Looks
 Each engine file pushes to `IC.looks`: `{id, family, name, blurb, params, aspect?}`. `id` is unique and stable, `blurb` is one short plain sentence, `aspect` like `'3:4'` (default) or `'4:3'`. Names are descriptive, never a real product or brand name.

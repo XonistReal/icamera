@@ -302,6 +302,17 @@ IC.Audio = (() => {
     return { cam: first ? { lo: 110, hi: 11000, res: [[3000, 1.2, 3]], hiss: .0006, max: 18, rel: 2, hum: .0006, mains: 60 } : null, media, say, trim: .8 };
   }
 
+  // A security camera on a long cable: a pinhead microphone that turns itself up in every pause, mains hum picked up on the way, and a
+  // cheap recorder that keeps 8000 samples a second in 4-bit steps and loses frames. Chosen by ear, not copied from a real one.
+  function watch(p, first) {
+    const most = (...v) => lim(Math.max(...v), 0, 1), row = Math.max(p('rowbit'), p('colbit')), few = lim(1 - p('levels', 64) / 20, 0, 1), say = ['pinhead microphone', 'hum of a long cable', '8 kHz recorder with 4-bit steps'];
+    const bits = most(p('fold') / 2.4, .5 * p('weave'), .4 * p('hatch'), p('swap', 'none') === 'none' ? 0 : .45, p('stuck') ? .4 : 0, p('flip') ? .4 : 0, .6 * few), mem = most(p('drag'), .7 * p('prism'), .8 * p('streak'), p('echo'), .6 * p('late'), .7 * p('slip')), lost = most(p('motion'), .35 * p('squeeze'), .6 * few), turn = most(Math.abs(p('rings')) / 4, Math.abs(p('cycle')), p('table', 'off') === 'off' ? 0 : .25);
+    const media = [{ type: 'digital', rate: 8000, bits: 14, aa: 1, smooth: 0, codec: 'adpcm', noise: .0022 + .004 * bits, stutter: .08 + 1.1 * mem + .9 * lost + .5 * p('step'), burst: .3 * lost * bits, mem: 2048, addr: row ? { op: 'stuck', k: 1 << (Math.round(row) + 4) } : null }];
+    if (bits > .05 || mem > .05 || turn > .05) media.push({ type: 'bent', field: 59.94, fold: .5 * bits, ring: .3 * turn, ringhz: 60 + 240 * turn, sweep: .6, square: 1, buzz: .005 + .012 * bits, hold: 0, loose: .25 * lost, echo: .5 * mem, ms: 120 + 130 * mem, clip: .2 * bits });
+    if (bits > .25) say.push('folded numbers'); if (row) say.push('stuck memory'); if (mem > .25 || lost > .25) say.push('chopped frames'); if (mem > .3) say.push('memory echo'); if (turn > .2) say.push('ringing');
+    return { cam: first ? { lo: 280, hi: 5200, res: [[1250, 1.8, 5], [3300, 2.4, 7]], hiss: .0016, max: 27, rel: 1, hum: .0026, mains: 60 } : null, media, say, trim: .85 };
+  }
+
   const CLEAN = { cam: null, media: [], room: null, say: 'the phone\u2019s own sound' }, KNOBS = { own: true, amount: 1, machine: 1, mic: 1 };
   const controls = [
     { key: 'own', label: 'Sound of the look', options: [[true, 'On'], [false, 'Off']], def: true, help: 'Lets the microphone go through the same machine as the picture. Off keeps the plain sound.' },
@@ -316,7 +327,7 @@ IC.Audio = (() => {
     for (const k in o) { const v = o[k], n = NEUTRAL[k]; if (k === 'wow') r[k] = v.map(([e, h]) => [e * a, h]); else if (k === 'res') r[k] = v.map(([f, q, g]) => [f, q, g * a]); else if (k === 'wires' || k === 'addr') r[k] = a < .35 ? null : v; else if (n && num(v) && v < 20001 + 28000 * (k === 'rate')) r[k] = lim(k === 'bits' ? Math.round(16 + (v - 16) * a) : n[0] * (v / n[0]) ** a, n[1], n[2]); else if (SCALE.has(k) && num(v)) r[k] = ONE.has(k) ? Math.min(Math.max(v, .97), v * a) : v * a; else r[k] = strength(v, a); }
     return r;
   }
-  const BY = { tape: (p, f) => deck(p, f), film: (p, f) => film(p, f, 'film'), emul: (p, f) => film(p, f, 'emul'), digi, bend: board, vbend: wave };
+  const BY = { tape: (p, f) => deck(p, f), film: (p, f) => film(p, f, 'film'), emul: (p, f) => film(p, f, 'emul'), digi, bend: board, vbend: wave, cctv: watch };
   function describe(look, knobs = {}) {
     const k = { ...KNOBS, ...knobs }, a = lim(num(+k.amount) ? +k.amount : 1, 0, 1.5); if (!look || !k.own || !a) return CLEAN;
     const steps = look.family === 'chain' ? ((look.params || {}).steps || []).slice(0, 3) : [look]; let cam = null, room = null, trim = 1; const media = [], say = [];

@@ -5,7 +5,7 @@ const ROOT = path.join(__dirname, '..'), PICS = process.env.PICS, fam = arg('fam
 const T = { '.js': 'text/javascript', '.html': 'text/html', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg' };
 (async () => {
   let pics = fs.readdirSync(PICS).filter(f => /\.(png|jpe?g)$/.test(f)).sort(); if (arg('pics')) pics = String(arg('pics')).split(',').map(i => pics[+i]);
-  const js = ['gl', 'film', 'emulsion', 'tape', 'vbend', 'digi', 'bend', 'tricks', 'chain', 'library', 'pipeline'].filter(f => fs.existsSync(`${ROOT}/js/${f}.js`));
+  const js = ['gl', 'film', 'emulsion', 'tape', 'vbend', 'digi', 'bend', 'cctv', 'tricks', 'chain', 'library', 'pipeline'].filter(f => fs.existsSync(`${ROOT}/js/${f}.js`));
   const srv = http.createServer((q, r) => { const u = decodeURI(q.url.split('?')[0]); if (u === '/') { r.writeHead(200, { 'content-type': 'text/html' }); return r.end('<canvas id=c></canvas>' + js.map(f => `<script src="/js/${f}.js"></script>`).join('')); }
     const f = u.startsWith('/pics/') ? path.join(PICS, path.basename(u)) : path.join(ROOT, path.normalize(u)); if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': T[path.extname(f)] || 'text/plain' }); r.end(fs.readFileSync(f)); });
   await new Promise(k => srv.listen(0, k)); const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }), p = await b.newPage(); let bad = 0;

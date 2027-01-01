@@ -26,7 +26,8 @@ IC.Library = (() => {
       s('modes', 'Scene modes', 'The little icons on the dial'), s('broken', 'Broken', 'Squeezed, sliced and badly saved'), copies],
     bent: [
       s('pretty', 'Pretty', 'Gentle faults, soft colours'), s('colour', 'Colour', 'Brightness turned into rainbows'), s('ink', 'Ink and line', 'Outlines, etchings and lit screens'), s('negative', 'Upside-down light', 'Where bright and dark trade places'),
-      s('sync', 'Sync and tearing', 'Lines that slip, lean and let go'), s('feedback', 'Feedback', 'Echoes, trails and tunnels'), s('mirror', 'Mirrors and tiles', 'Memory read in the wrong order'), s('chaos', 'Total chaos', 'Hardly a picture left'), copies],
+      s('sync', 'Sync and tearing', 'Lines that slip, lean and let go'), s('feedback', 'Feedback', 'Echoes, trails and tunnels'), s('mirror', 'Mirrors and tiles', 'Memory read in the wrong order'), s('chaos', 'Total chaos', 'Hardly a picture left'),
+      s('camera', 'Security camera', 'The lobby camera after somebody opened it'), s('compact', 'Broken compact', 'Pocket cameras with crossed wires'), copies],
   };
 
   // category shelf, then one look a line: id tags =measured
@@ -323,6 +324,47 @@ bend-lost-sync pink glitch trippy vivid dark =dthie7nz9s9mpak
 bend-loom graphic trippy strange cold bright =snhacvtwbik6lml
 bend-sunset-weave orange pink trippy graphic vivid bright =ruij6vwzcqf5vfh
 bend-low-tide green melting night dark =bflap1k8d8bro8s
+# bent camera
+cctv-plain security street sad lonely faded lo-fi
+cctv-infrared security night black-and-white scary crime screen
+cctv-rings rainbow trippy security vivid tunnel
+cctv-bluewall pink blue trippy security vivid thermal
+cctv-redlime red green trippy security vivid thermal
+cctv-violet purple blue trippy security vivid thermal
+cctv-acid green orange trippy security vivid
+cctv-amber orange graphic ghostly moody grainy night
+cctv-steel blue glitch melting graphic
+cctv-prism rainbow glitch melting ghostly security
+cctv-topbits glitch strange security trippy
+cctv-woven graphic strange security glitch
+cctv-backdoor green night scary security lonely
+cctv-furnace orange night party security screen warm thermal
+cctv-lilacfog purple dreamy glow security quiet soft
+cctv-latebus dreamy 3d ghostly security
+cctv-bluescrap glitch lo-fi blue security damaged
+cctv-echoes ghostly dreamy glow soft quiet
+cctv-stripes rainbow trippy graphic security vivid fun
+cctv-spill rainbow melting trippy security glitch
+# bent compact
+cctv-idol neon trippy people portrait graphic rainbow
+cctv-threads graphic strange glitch melting 2000s
+cctv-cloud rainbow graphic neon trippy grainy
+cctv-streaks red pink melting glitch painting grainy
+cctv-sweets pink graphic painting fun
+cctv-purple purple graphic screen night
+cctv-inkfield strange painting moody yellow
+cctv-melted blue purple melting trippy
+cctv-ember orange moody graphic sunset warm grainy thermal
+cctv-roseview pink dreamy romantic sunset glow soft
+cctv-lakeside blue dreamy night underwater calm soft
+cctv-satin pink dreamy strange glamour
+cctv-opal rainbow dreamy calm summer
+cctv-crossed fun strange painting 2000s
+cctv-tickets drawing ink graphic black-and-white
+cctv-plans blue drawing graphic calm
+cctv-limepress green graphic fun party
+cctv-boneyard drawing ink graphic ghostly dark
+cctv-goldgrid graphic screen lo-fi strange 2000s
 `;
   // Everyday words that mean one or more of the tags.
   const WORDS = `
@@ -366,7 +408,7 @@ fast: fast, motion movement speed action: fast, toy: toy, calm: calm, undergroun
 `;
   // What people reach for first, offered as keys before anything is typed.
   const feelings = ['warm', 'cold', 'dreamy', 'nostalgic', 'night', 'party', 'summer', 'skin', 'romantic', 'moody', 'sad', 'scary', 'black and white', 'grainy', 'neon', 'glitch', 'trippy', '70s', '80s', '90s', '2000s'];
-  const cats = { film: 'film', emul: 'film', tape: 'tape', digi: 'digi', bend: 'bent', vbend: 'bent', bent: 'bent' }, catNames = { film: 'Film', tape: 'Tape', digi: 'Digital', bent: 'Bent' }, benches = { film: 'Quick', emul: 'Crystal', bend: 'Digital board', vbend: 'Analog board', chain: 'Chain' };
+  const cats = { film: 'film', emul: 'film', tape: 'tape', digi: 'digi', bend: 'bent', vbend: 'bent', cctv: 'bent', bent: 'bent' }, catNames = { film: 'Film', tape: 'Tape', digi: 'Digital', bent: 'Bent' }, benches = { film: 'Quick', emul: 'Crystal', bend: 'Digital board', vbend: 'Analog board', cctv: 'Security camera', chain: 'Chain' };
   // The tags that were measured: which sign they lean on, and where a good example lies. Somebody who asks for warm means
   // golden light, not a picture that is orange all over, so the best place is seldom the far end.
   const measured = { warm: [2, .76], cold: [2, .32], bright: [0, .78], dark: [0, .28], vivid: [3, .43], faded: [3, .16], contrasty: [4, .97], gentle: [4, .53], soft: [6, .14], crisp: [6, .57], grainy: [7, .55], 'black-and-white': [3, 0] };

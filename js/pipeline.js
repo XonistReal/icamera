@@ -118,6 +118,11 @@ IC.Pipeline = function (canvas) {
       worker.postMessage({ full: false, buf: px.buffer, w: b.w, h: b.h, p: b.p, seed: b.seed, frame: b.frame }, [px.buffer]);
     }
   }
+  // When the picture on screen was drawn. A look that changes by itself (the security camera steps through its tables) is developed
+  // for that moment, so the photo is the picture that was seen. Null for every other look: those draw new grain each time.
+  // The lower half of the seed stays the same from frame to frame: faulty columns and lost blocks are taken from it.
+  const timed = l => !!l && (l.family === 'cctv' || (l.family === 'chain' && l.params.steps.some(s => s.family === 'cctv'))); let at = null;
+  P.moment = l => timed(l) && at && at.id === l.id ? { at: { time: at.time, frame: at.frame, seed: at.seed }, params: at.params } : null;
   P.setLook = l => {
     if (!l || !IC.engines[l.family] || (l.family === 'chain' && !(l.params && Array.isArray(l.params.steps) && l.params.steps.length))) throw new Error('Unknown look');
     if (!look || look.family !== l.family || look.id !== l.id) {
@@ -175,16 +180,17 @@ IC.Pipeline = function (canvas) {
     if (!isNew(source, l.id + raw + mirror + JSON.stringify(P.play && source.videoWidth ? look.params : l.params) + /* played numbers change all the time; they wait for the next camera picture, so playing costs no extra drawing */ (tr ? JSON.stringify(tr) : ''))) return; frame++; if (tr) dressed = true; else if (dressed && !raw) undress();
     const lit = light && source.videoWidth && !light.lost ? gather(source) : null; if (lit && fence && cost > 30) return; // every picture counts, even when there is no time to show it
     const take = (key, w, px) => { if (!lit) return cropped(key, source, l, mirror, w, px); const t = tricks.result(...lit), c = crop(t.w, t.h, ratio(l), mirror); return cut(key, t, c, ...sizeFor(c, ratio(l), w, px)); };
-    if (raw) { show(take('pipe:src', long, 4e6)); return tock(); }
+    if (raw) { at = null; show(take('pipe:src', long, 4e6)); return tock(); }
+    const time = performance.now() / 1000, shot = timed(l) ? { id: l.id, time, frame, seed: ((frame * 7919) & 0x3fff) << 16 | 4177, params: l.params } : null, seed = shot ? shot.seed : (frame * 7919) & 0x7fffffff;
     if (!chained(l) && !tr) {
       if (l.family === 'bend') { if (reads.length < 2) askPixels(take('pipe:cpu', 640, 4e5), l.params, { round }); return; }
       if (fence && cost > 45) return; // let the graphics chip catch up instead of queueing
-      const src = take('pipe:src', long, 4e6), out = engine(l.family).render({ src, w: src.w, h: src.h, params: l.params, seed: (frame * 7919) & 0x7fffffff, frame, time: performance.now() / 1000, full: false });
-      show(out); return tock();
+      const src = take('pipe:src', long, 4e6), out = engine(l.family).render({ src, w: src.w, h: src.h, params: l.params, seed, frame, time, full: false });
+      show(out); at = shot; return tock();
     }
     const steps = stepsOf(l); if (steps.some(s => s.family === 'bend') ? reads.length > 1 || wBusy > 1 : fence && cost > 45) return;
-    const c = { steps, look: l, o: { ...(IC.Chain && IC.Chain.DEF), ...l.params }, frame, seed: (frame * 7919) & 0x7fffffff, time: performance.now() / 1000, full: false, long, px: 4e6, round, tricks: tr, held };
-    const w = chained(l) ? runner().want(steps, 0, c) : l.family === 'bend' ? { long: 640, px: 4e5 } : { long, px: 4e6 }, src = take(l.family === 'bend' ? 'pipe:cpu' : 'pipe:src', w.long, w.px); c.w = src.w; c.h = src.h;
+    const c = { steps, look: l, o: { ...(IC.Chain && IC.Chain.DEF), ...l.params }, frame, seed, time, full: false, long, px: 4e6, round, tricks: tr, held };
+    const w = chained(l) ? runner().want(steps, 0, c) : l.family === 'bend' ? { long: 640, px: 4e5 } : { long, px: 4e6 }, src = take(l.family === 'bend' ? 'pipe:cpu' : 'pipe:src', w.long, w.px); c.w = src.w; c.h = src.h; at = shot;
     walk(c, 0, before(c, src));
   };
 
@@ -236,6 +242,7 @@ IC.Pipeline = function (canvas) {
     const gl = g.gl, g0 = g; let c = null, back = null; for (let i = 0; i < 8 && gl.getError(); i++); // old errors are not ours
     try {
       const long = Math.min(4096, g.maxSize), many = chained(l) && !bare, steps = bare ? [] : stepsOf(l), x = { steps, look: l, o: { ...(IC.Chain && IC.Chain.DEF), ...l.params }, frame: 0, seed: seed & 0x7fffffff, time: 0, full: true, long: tiny(source) ? 800 : long, px: fullPx, tricks: tr, held: h };
+      const m = timed(l) && l.at; if (m && Number.isFinite(m.time) && Number.isFinite(m.frame) && Number.isFinite(m.seed)) { x.time = m.time; x.frame = m.frame; x.seed = m.seed & 0x7fffffff; }
       const w = many ? runner().want(steps, 0, x) : { long, px: fullPx }; let t = cropped('full:src', source, l, mirror, w.long, w.px); x.w = t.w; x.h = t.h; t = before(x, t);
       for (let i = 0; i < steps.length; i++) {
         const s = steps[i]; if (i) { const u = runner().between(steps, i, t, x); if (u !== t) { runner().drop(i - 1); if (back) { back.free(); back = null; } } t = u; }
@@ -243,7 +250,7 @@ IC.Pipeline = function (canvas) {
           const n = t.w * t.h * 4, px = new Uint8Array(n); if (!t.fbo) { const u = g.scratch('full:cpu', t.w, t.h); g.draw(COPY, u, { t }); t = u; } gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo); gl.readPixels(0, 0, t.w, t.h, gl.RGBA, gl.UNSIGNED_BYTE, px);
           const [a, b] = [t.w, t.h]; g.freeScratch('full:'); const out = await circuit(px.buffer, a, b, s.params, seed, tick); if (g !== g0 || gone()) throw again('The phone switched its graphics off.'); back = g.upload(out); t = back; out.width = out.height = 1;
         } else {
-          t = many ? runner().step(steps, i, t, x) : engine(s.family).render({ src: t, w: t.w, h: t.h, params: s.params, seed: x.seed, frame: 0, time: 0, full: true });
+          t = many ? runner().step(steps, i, t, x) : engine(s.family).render({ src: t, w: t.w, h: t.h, params: s.params, seed: x.seed, frame: x.frame, time: x.time, full: true });
           if (many) { runner().thin(i, t); g.freeScratch(`full:link${i}:`); if (i) runner().drop(i - 1); else for (const k of ['full:src', 'full:tricks:']) g.freeScratch(k); } if (back) { back.free(); back = null; }
         }
       }

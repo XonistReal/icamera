@@ -2,12 +2,12 @@
 
 A camera web app: https://xonistreal.github.io/icamera/
 
-Four kinds of camera, over 250 looks, live in the viewfinder and applied to every photo:
+Four kinds of camera, over 300 looks, live in the viewfinder and applied to every photo:
 
 - **Film**: photons caught by silver crystals, development, halation from the film base, colour layers and a scan.
 - **Tape**: lens, sensor or tube, interlaced 480-line picture, built into a real video waveform, recorded as FM with colour on its own low carrier, then decoded. Ten analog formats plus digital tape, and a set of early 1980s shop tapes.
 - **Digital**: early sensors behind a colour mosaic, cheap processing and real 8x8 block compression.
-- **Bent**: a sensor, 12-bit converter, 12 data wires and memory, with faults you patch yourself. A second, analog board bends sync, colour burst and video feedback.
+- **Bent**: a sensor, 12-bit converter, 12 data wires and memory, with faults you patch yourself. A second, analog board bends sync, colour burst and video feedback. A third machine is a bent security camera: folded numbers, colour tables, stuck addresses and lost blocks, made to dance to sound.
 
 Film has a second bench, Crystal: light goes through a real layer stack, billions of crystals catch photons and develop into dye clouds, and glow comes from light bouncing off the back of the film. Photos develop in the background, and a microscope zooms from the whole frame to single crystals. Spectra, crystal sizes and curves are plausible values, not measurements of any product.
 
@@ -33,5 +33,6 @@ No build step: serve the folder over HTTPS. `CONTRACT.md` describes the parts, `
 - Some looks, chains above all, can drop to about half the usual frame rate live. The finished photo is not affected.
 - Double and long exposure are for photos only.
 - The flash guesses how far away things are from brightness, so an open night sky can glow.
+- The security camera looks step and flash with the music. Leave Reacts to sound off if flicker bothers you. They were made after watching a clip; what goes on inside the real machine is our guess.
 - Tilt, sound and the camera each ask for permission once, after a tap.
 - Looks are tuned by eye. None is measured against a real film stock or camera.

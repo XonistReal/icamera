@@ -22,7 +22,7 @@ var IC = globalThis.IC || (globalThis.IC = { engines: {}, looks: [] });
     { key: 'aim', label: 'Aim', less: 'Square', more: 'Crooked', params: { aim: [0, .9] } },
     { key: 'lens', label: 'Copy lens', less: 'Clean', more: 'Cheap', params: { lens: [0, 1] } },
   ];
-  const cl = (v, a, b) => Math.min(b, Math.max(a, v)), plain = o => !!o && typeof o === 'object' && !Array.isArray(o), FAMS = ['film', 'emul', 'tape', 'vbend', 'digi', 'bend'], MAX = 3;
+  const cl = (v, a, b) => Math.min(b, Math.max(a, v)), plain = o => !!o && typeof o === 'object' && !Array.isArray(o), FAMS = ['film', 'emul', 'tape', 'vbend', 'digi', 'bend', 'cctv'], MAX = 3;
   const wiring = {
     bend: w => (IC.engines.bend.wireOps || []).some(o => o.key === w.op) && [w.a, w.b].every(n => Number.isInteger(n) && n >= 0 && n < 12) && { op: w.op, a: w.a, b: w.b },
     vbend: w => { const B = IC.engines.vbend.board, amt = Number(w.amt); return B.outs.some(o => o.key === w.a) && B.ins.some(o => o.key === w.b) && Number.isFinite(amt) && amt !== 0 && { a: w.a, b: w.b, amt: cl(amt, -1, 1) }; },
@@ -35,20 +35,21 @@ var IC = globalThis.IC || (globalThis.IC = { engines: {}, looks: [] });
     for (const s of params.steps) {
       if (steps.length === MAX) break; if (!plain(s)) continue; const known = IC.looks.find(l => l.id === s.id && l.family !== 'chain'), fam = s.family || (known && known.family), E = IC.engines[fam]; if (!FAMS.includes(fam) || !E) continue;
       const from = plain(s.params) ? s.params : known && known.family === fam ? known.params : {}, p = tidy(E.controls, from); if (wiring[fam]) p.wires = (Array.isArray(from.wires) ? from.wires : []).map(w => plain(w) && wiring[fam](w)).filter(Boolean).slice(0, fam === 'bend' ? 12 : 8);
+      if (fam === 'cctv' && IC.Play && from.react !== undefined) p.react = IC.Play.links(from.react);
       steps.push({ family: fam, id: typeof s.id === 'string' ? s.id.slice(0, 60) : '', params: p });
     }
     return steps.length < 2 ? null : { steps, ...tidy(controls, params) };
   }
 
   // ---- between the steps ----
-  const isVideo = f => f === 'tape' || f === 'vbend', isFilm = f => f === 'film' || f === 'emul';
+  const isVideo = f => f === 'tape' || f === 'vbend' || f === 'cctv', isFilm = f => f === 'film' || f === 'emul';
   // screen: a camera pointed at a picture tube. gate: film projected into a video camera. direct: the plain picture.
   function link(steps, i, o) {
     const a = steps[i - 1].family, b = steps[i].family; if (isFilm(a)) return isVideo(b) && o.gate > 0 ? 'gate' : 'direct';
     return isFilm(b) || b === 'digi' ? (o.via === 'direct' ? 'direct' : 'screen') : 'direct';
   }
   // Settings that belong to a camera's own lens, light and hands. A copy has none of them unless the chain asks.
-  const LENS = { film: { soft: 1, haze: 1, fringe: 1, vignette: 1, leak: 1, water: 1 }, emul: { soft: 1, haze: 1, vignette: 1 }, digi: { soft: 1, corner: 1, haze: 1, fringe: 1, vignette: 1, distort: 1, shake: 1, flash: 0 } };
+  const LENS = { film: { soft: 1, haze: 1, fringe: 1, vignette: 1, leak: 1, water: 1 }, emul: { soft: 1, haze: 1, vignette: 1 }, digi: { soft: 1, corner: 1, haze: 1, fringe: 1, vignette: 1, distort: 1, shake: 1, flash: 0 }, cctv: { iris: 1, barrel: 1, soft: 1, glow: 1, fringe: 1, corners: 1 } };
   function copying(step, o, kind) {
     const L = LENS[step.family]; if (!L) return step.params; const p = { ...step.params }; for (const k in L) { const c = IC.engines[step.family].controls.find(c => c.key === k); p[k] = (p[k] ?? c.def) * L[k] * o.lens; }
     if (step.family === 'emul') p.lamp = Math.min(p.lamp ?? 3, kind === 'screen' ? 1 : 0); return p; // white in a copy is only white, not a lamp cut off by the phone

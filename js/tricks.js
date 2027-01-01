@@ -188,6 +188,7 @@ ${f.stamp === 'ink' ? 'o=vec4(ink(fin(e),uv),1.);' : 'o=vec4(fin(e),1.);'}}`;
       return out('camcorder', { speed, order: 'mdy', digital: +p.tape === 4 });
     }
     if (f === 'vbend') return out('camcorder', { order: 'mdy' });
+    if (f === 'cctv') return out('security', { order: 'mdy', builtin: p.osd === 'corner' || p.osd === 'aim' }); // the recorder writes after the camera, so the text stays unbent
     if (f === 'digi') { if (/nightsight|webcam/.test(id)) return out('security', { order: 'mdy' }); if (/camcorder/.test(id)) return out('camcorder', { order: 'mdy' }); return out('still', { builtin: p.stamp === 'on', mp: +p.mp || 2 }); }
     return out('still', { mp: .5 });
   }
