@@ -14,7 +14,7 @@ IC.Library = (() => {
   const s = (key, label, blurb) => ({ key, label, blurb }), copies = s('copies', 'Copies of copies', 'One machine filming or recording another');
   const shelves = {
     film: [
-      s('everyday', 'Everyday', 'Corner shop rolls for any light'), s('portrait', 'Portrait', 'Calm skin and gentle tones'), s('night', 'Night and glow', 'Lamps that bloom, and film pushed in the dark'),
+      s('everyday', 'Everyday', 'Corner shop rolls for any light'), s('click', 'Disposable cameras', 'Wind on and hope'), s('portrait', 'Portrait', 'Calm skin and gentle tones'), s('night', 'Night and glow', 'Lamps that bloom, and film pushed in the dark'),
       s('mono', 'Black and white', 'Silver, from smooth to coal'), s('bold', 'Bold colour', 'Slides, crossed baths and burning skies'), s('faded', 'Old and faded', 'Albums, attics and prints left in the sun'),
       s('strange', 'Backwards and strange', 'Loaded the wrong way, or lit by another sun'), s('reels', 'Home movies', 'Tiny frames, holes and all'), s('cinema', 'Cinema', 'Big screens and news crews'), copies],
     tape: [
@@ -43,6 +43,16 @@ emul-daylight everyday classic day crisp =jln9q4jdkjjkggi
 emul-snapshot everyday family nostalgic warm crisp =mloaoajdlijgihh
 emul-contact strip frame classic contrasty grainy =imn9u5hfjiehpli
 emul-calmslide calm holiday 70s day =kln9s4i9ljkjgfh
+# film click
+film-click-lens disposable plastic city travel day cold vivid
+film-click disposable plastic 90s holiday family day nostalgic
+film-click-flash disposable flash party 90s night friends plastic
+film-click-sun disposable plastic sunset dreamy glow summer leak
+film-click-warm disposable plastic summer nostalgic warm skin travel
+film-click-teal disposable plastic moody cinema faded glow blue
+film-click-mono disposable plastic black-and-white grainy 90s street
+film-click-pool disposable plastic underwater beach summer holiday blue
+film-click-glovebox disposable plastic old damaged nostalgic orange leak
 # film portrait
 film-portrait skin calm classic people =nmnaq9h8lklfihe
 film-medium skin clean classic people warm =moodr5i7nnmigkg
@@ -404,6 +414,7 @@ glow: glow, glowing halation halo bloom shine shiny: glow, light-leak lightleak 
 drawing: drawing, sketch comic cartoon illustration poster print: drawing graphic ink, painting: painting, paint painterly art arty artistic watercolour: painting graphic, graphic: graphic
 melting: melting, liquid wavy wobbly drip dripping warped: melting, tunnel: tunnel, spiral: tunnel trippy, kaleidoscope symmetry mirrored: mirror, mirror: mirror, tiles grid mosaic: mosaic, 3d anaglyph: 3d
 rainbow: rainbow, multicolour: rainbow, red: red, orange: orange, yellow: yellow, green: green, blue: blue, purple violet lilac lavender mauve: purple, pink rose magenta: pink, brown sepia: sepia, teal turquoise cyan aqua: blue underwater, infrared ir: green pink nature
+disposable: disposable, throwaway single-use one-time-use point-and-shoot pointandshoot fixed-focus click snapshot snapshots snaps: disposable, point shoot: disposable, plastic: plastic, drugstore chemist pharmacy minilab lab: disposable 90s, waterproof snorkel: underwater disposable, sunrays rays ray sunbeam sunbeams: leak glow sunset, friends: friends party
 fast: fast, motion movement speed action: fast, toy: toy, calm: calm, underground: gritty concert, war military army: war green, space planet: strange glow, 1980: 80s, video: television home-movie
 `;
   // What people reach for first, offered as keys before anything is typed.
@@ -465,7 +476,7 @@ fast: fast, motion movement speed action: fast, toy: toy, calm: calm, undergroun
   // The n nearest looks by measured picture and by tags, the closest first. Every look of one kind lies near the others, so
   // after a few from one category the next ones have to be closer to count.
   function like(look, looks, n = 12) {
-    const me = of(look), pool = []; for (const l of looks) { if (l.id === look.id) continue; const o = of(l); let d = .75; if (me.sign && o.sign) { d = 0; for (let i = 0; i < 15; i++) d += (i < 8 ? 1 : .8) * (me.sign[i] - o.sign[i]) ** 2; d = Math.sqrt(d / 13.6) * 4.5; }
+    const me = of(look), pool = []; for (const l of looks) { if (l.id === look.id) continue; const o = of(l); let d = .75; if (me.sign && o.sign) { d = 0; for (let i = 0; i < 15; i++) d += (i < 8 ? 1 : .8) * (me.sign[i] - o.sign[i]) ** 2; d = Math.sqrt(d / 13.6) * 4.5; } else if (o.cat === me.cat && o.shelf === me.shelf) d = .45;
       const both = me.tags.filter(t => o.tags.includes(t)).length, J = both / (me.tags.length + o.tags.length - both || 1); pool.push({ l, c: o.cat, d: d * (1 - .3 * J) + .75 * (1 - Math.sqrt(J)) }); }
     const out = [], count = {}; while (out.length < n && pool.length) { let b = 0, bd = 1e9; pool.forEach((p, i) => { const v = p.d * (1 + .12 * (count[p.c] || 0)); if (v < bd) { bd = v; b = i; } }); const [p] = pool.splice(b, 1); count[p.c] = (count[p.c] || 0) + 1; out.push(p.l); } return out;
   }

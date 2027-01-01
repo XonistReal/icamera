@@ -9,6 +9,8 @@ Four kinds of camera, over 300 looks, live in the viewfinder and applied to ever
 - **Digital**: early sensors behind a colour mosaic, cheap processing and real 8x8 block compression.
 - **Bent**: a sensor, 12-bit converter, 12 data wires and memory, with faults you patch yourself. A second, analog board bends sync, colour burst and video feedback. A third machine is a bent security camera: folded numbers, colour tables, stuck addresses and lost blocks, made to dance to sound.
 
+Film also has a shelf of disposable cameras: a one-piece plastic lens with soft, dark corners, a small flash, and pale fans of light when the sun is in or near the frame.
+
 Film has a second bench, Crystal: light goes through a real layer stack, billions of crystals catch photons and develop into dye clouds, and glow comes from light bouncing off the back of the film. Photos develop in the background, and a microscope zooms from the whole frame to single crystals. Spectra, crystal sizes and curves are plausible values, not measurements of any product.
 
 Looks can also be chained: two or three machines in a row, each copying or filming the one before. Super 8 thrown on a wall, taped, then rented out for years.
@@ -32,7 +34,8 @@ No build step: serve the folder over HTTPS. `CONTRACT.md` describes the parts, `
 - Browsers hand over processed frames, not RAW, and no control of the lens aperture. Clipped highlights are estimated.
 - Some looks, chains above all, can drop to about half the usual frame rate live. The finished photo is not affected.
 - Double and long exposure are for photos only.
+- The sun rays of the disposable cameras follow burnt-out light. A large white window can set them off too.
 - The flash guesses how far away things are from brightness, so an open night sky can glow.
 - The security camera looks step and flash with the music. Leave Reacts to sound off if flicker bothers you. They were made after watching a clip; what goes on inside the real machine is our guess.
 - Tilt, sound and the camera each ask for permission once, after a tap.
-- Looks are tuned by eye. None is measured against a real film stock or camera.
+- Looks are tuned by eye, apart from the disposable cameras, whose lens and grain were set against measurements of sample pictures. None is a calibrated copy of a real film stock or camera.

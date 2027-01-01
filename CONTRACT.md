@@ -96,6 +96,15 @@ A third bent engine, on the GPU: security camera head -> its signal processor wi
 - The look moves by itself, so a photo needs the moment: `P.moment(look)` gives `{at: {time, frame, seed}, params}` of the picture last drawn, null for other families. `shoot` uses `look.at`, and the roll keeps it. The low 16 bits of the live seed never change, because the engine picks faulty columns and lost blocks from them.
 - The swatches in Adjust come from the engine's own table texture, see `tablesOf` in `js/ui.js`. An engine may list `tables: [{key, colors}]` instead.
 
+## Plastic lens, sun and little flash (in `film`)
+Controls `edge`, `smear`, `barrel`, `glow`, `corner`, `rays` (group Plastic lens), `flash` (group Flash) and `matte` (group Print). All zero by default. With all of them at zero and a stock without `linked`, the old shaders and passes run untouched, so older looks stay the same to the pixel.
+- Bends and the blur toward the corners are one extra pass (`LENS`: 10 reads a dot live, 44 in a photo). The rest sits in a second version of the develop shader. Spill and flash read small blurred maps.
+- Target figures, measured on pictures from such a lens and from a single-use film camera: corner blur 0.2 to 0.3 % of the long side from dark to light, red about 1 and blue about 1.2 thousandths apart near the corner, bends +8 % at the corner for the lens alone, corners about 2.4 stops down. The scans were probably adjusted by their authors, so tone and colour are a likeness, not a calibration.
+- `rays` looks for a solidly burnt-out patch and keeps its place in a 1x1 image (`film:sun0/1`) that follows slowly while live; a photo finds it in its own picture. The pattern is fixed, because it belongs to the lens. A burnt patch at the frame edge puts the sun outside. A big white window can still be taken for the sun.
+- `flash` guesses nearness from brightness and place. There is no distance, so near things are not blurred either.
+- `job.finished` (a later step of a chain) switches all of it off.
+- The stock `sensor` is a clean digital camera: same tone steps, grain nearly removed. The microscope still draws crystals for it.
+
 ## Looks
 Each engine file pushes to `IC.looks`: `{id, family, name, blurb, params, aspect?}`. `id` is unique and stable, `blurb` is one short plain sentence, `aspect` like `'3:4'` (default) or `'4:3'`. Names are descriptive, never a real product or brand name.
 
